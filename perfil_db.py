@@ -1,11 +1,14 @@
 # perfil_db.py
 import sqlite3
 import json
+from datetime import datetime
 
 def init_db():
-    """Cria o banco de dados e a tabela de usuários se não existirem."""
+    """Cria as tabelas de usuários e do diário alimentar se não existirem."""
     conn = sqlite3.connect('nutria.db')
     c = conn.cursor()
+    
+    # Tabela de Perfil
     c.execute('''
         CREATE TABLE IF NOT EXISTS usuarios (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -18,20 +21,35 @@ def init_db():
             metas_json TEXT
         )
     ''')
+    
+    # Nova Tabela: Memória Diária de Refeições
+    c.execute('''
+        CREATE TABLE IF NOT EXISTS diario_alimentar (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER,
+            data_registro TEXT,
+            alimento TEXT,
+            quantidade_g REAL,
+            calorias REAL,
+            proteinas_g REAL,
+            carboidratos_g REAL,
+            gorduras_g REAL,
+            FOREIGN KEY(user_id) REFERENCES usuarios(id)
+        )
+    ''')
+    
     conn.commit()
     conn.close()
 
 def calcular_metas_iniciais(peso: float, objetivo: str) -> dict:
     """Calcula uma meta diária simplificada com base no peso e objetivo."""
-    # Cálculo base de calorias (Regra de bolso esportiva)
     if objetivo == 'emagrecer':
         kcal = peso * 25
     elif objetivo == 'ganhar':
         kcal = peso * 35
     else:
-        kcal = peso * 30 # manter
+        kcal = peso * 30
 
-    # Divisão de macros: 2g proteína/kg, 1g gordura/kg, resto em carboidrato
     proteina = peso * 2.0
     gordura = peso * 1.0
     carboidrato = (kcal - (proteina * 4) - (gordura * 9)) / 4
@@ -59,8 +77,53 @@ def criar_perfil(nome: str, idade: int, peso: float, altura: float, objetivo: st
     conn.close()
     return user_id
 
+def registrar_consumo_hoje(user_id: int, alimento: str, quantidade_g: float, macros: dict):
+    """Salva um alimento consumido na memória do dia atual."""
+    hoje = datetime.now().strftime("%Y-%m-%d")
+    conn = sqlite3.connect('nutria.db')
+    c = conn.cursor()
+    c.execute('''
+        INSERT INTO diario_alimentar (user_id, data_registro, alimento, quantidade_g, calorias, proteinas_g, carboidratos_g, gorduras_g)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    ''', (
+        user_id, 
+        hoje, 
+        alimento, 
+        quantidade_g, 
+        macros["kcal"], 
+        macros["prot"], 
+        macros["carb"], 
+        macros["gord"]
+    ))
+    conn.commit()
+    conn.close()
+
+def obter_consumo_hoje(user_id: int) -> dict:
+    """Soma todos os macronutrientes consumidos pelo usuário na data de hoje."""
+    hoje = datetime.now().strftime("%Y-%m-%d")
+    conn = sqlite3.connect('nutria.db')
+    c = conn.cursor()
+    c.execute('''
+        SELECT 
+            COALESCE(SUM(calorias), 0),
+            COALESCE(SUM(proteinas_g), 0),
+            COALESCE(SUM(carboidratos_g), 0),
+            COALESCE(SUM(gorduras_g), 0)
+        FROM diario_alimentar
+        WHERE user_id = ? AND data_registro = ?
+    ''', (user_id, hoje))
+    row = c.fetchone()
+    conn.close()
+
+    return {
+        "calorias": round(row[0], 1),
+        "proteinas_g": round(row[1], 1),
+        "carboidratos_g": round(row[2], 1),
+        "gorduras_g": round(row[3], 1)
+    }
+
 def obter_perfil_usuario(user_id: int):
-    """Busca o usuário no banco. Retorna None se não existir."""
+    """Busca o perfil e o histórico real consumido hoje no banco."""
     conn = sqlite3.connect('nutria.db')
     c = conn.cursor()
     c.execute('SELECT nome, metas_json, restricoes FROM usuarios WHERE id = ?', (user_id,))
@@ -68,14 +131,12 @@ def obter_perfil_usuario(user_id: int):
     conn.close()
 
     if row:
+        consumo_real = obter_consumo_hoje(user_id)
         return {
             "user_id": user_id,
             "nome": row[0],
             "metas_diarias": json.loads(row[1]),
             "restricoes": json.loads(row[2]),
-            "historico_consumido_hoje": { 
-                # Para simplificar o teste de hoje, começamos o dia com 0 consumido.
-                "calorias": 0, "proteinas_g": 0, "carboidratos_g": 0, "gorduras_g": 0
-            }
+            "historico_consumido_hoje": consumo_real
         }
     return None
