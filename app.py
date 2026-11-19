@@ -12,7 +12,7 @@ from propositor import propor_refeicao
 load_dotenv()
 
 app = Flask(__name__)
-api_key = os.getenv("GOOGLE_API_KEY")
+api_key = os.getenv("GROQ_API_KEY")
 
 @app.route("/")
 def index():
@@ -37,33 +37,58 @@ def onboarding():
     )
     return jsonify({"status": "sucesso"})
 
+
 @app.route("/api/chat", methods=["POST"])
 def chat():
     dados = request.json
-    relato = dados.get("mensagem")
+    relato = dados.get("mensagem", "").strip()
     perfil = obter_perfil_usuario(1)
-    
-    try:
-        # Pipeline do Agente
-        dados_extraidos = extrair_informacoes_relato(relato, api_key)
-        calculo = calcular_saldo_macros(perfil, dados_extraidos.alimentos, dados_extraidos.intensidade_treino)
-        resposta_final = propor_refeicao(
-            saldo_restante=calculo["saldo_restante"],
-            refeicao=dados_extraidos.refeicao_desejada,
-            restricoes=perfil["restricoes"],
-            api_key=api_key
-        )
-        
-        # Converte quebras de linha do markdown para HTML
-        resposta_html = resposta_final.replace('\n', '<br>')
-        
-        return jsonify({
-            "resposta": resposta_html, 
-            "saldo": calculo["saldo_restante"]
-        })
-        
-    except Exception as e:
-        return jsonify({"erro": str(e)}), 500
 
+    if not perfil:
+        return jsonify({"erro": "Perfil de usuário não encontrado."}), 400
+
+    if not relato:
+        return jsonify({"erro": "Digite uma mensagem."}), 400
+
+    try:
+        # 1. Extrair informações do relato
+        dados_extraidos = extrair_informacoes_relato(relato, api_key)
+
+        # 2. Identificar se a mensagem deve registrar consumo
+        if dados_extraidos.registrar_consumo:
+            alimentos_para_registrar = dados_extraidos.alimentos_consumidos
+        else:
+            alimentos_para_registrar = []
+
+        # 3. Calcular consumo e saldo nutricional
+        calculo = calcular_saldo_macros(
+            perfil,
+            alimentos_para_registrar,
+            dados_extraidos.intensidade_treino
+        )
+
+        # 4. Gerar a refeição usando o agente atual
+        resposta_final = propor_refeicao(
+            perfil=perfil,
+            dados_calculo=calculo,
+            refeicao_alvo=dados_extraidos.proxima_refeicao_alvo,
+            intensidade_treino=dados_extraidos.intensidade_treino
+        )
+
+        # 5. Converter quebras de linha para a exibição atual do chat
+        resposta_html = resposta_final.replace("\n", "<br>")
+
+        return jsonify({
+            "resposta": resposta_html,
+            "saldo": calculo["saldo_restante"],
+            "pendencias": calculo.get("pendencias", [])
+        })
+
+    except Exception as e:
+        print(f"Erro no chat web: {e}")
+        return jsonify({
+            "erro": "Ocorreu um erro ao processar sua mensagem."
+        }), 500
+    
 if __name__ == "__main__":
     app.run(debug=True)

@@ -122,21 +122,36 @@ def obter_consumo_hoje(user_id: int) -> dict:
         "gorduras_g": round(row[3], 1)
     }
 
+
 def obter_perfil_usuario(user_id: int):
-    """Busca o perfil e o histórico real consumido hoje no banco."""
+    """Busca o perfil completo e o histórico alimentar de hoje."""
+
     conn = sqlite3.connect('nutria.db')
     c = conn.cursor()
-    c.execute('SELECT nome, metas_json, restricoes FROM usuarios WHERE id = ?', (user_id,))
+
+    c.execute('''
+        SELECT nome, idade, peso, altura, objetivo,
+               metas_json, restricoes
+        FROM usuarios
+        WHERE id = ?
+    ''', (user_id,))
+
     row = c.fetchone()
     conn.close()
 
     if row:
         consumo_real = obter_consumo_hoje(user_id)
+
         return {
             "user_id": user_id,
             "nome": row[0],
-            "metas_diarias": json.loads(row[1]),
-            "restricoes": json.loads(row[2]),
+            "idade": row[1],
+            "peso": row[2],
+            "altura": row[3],
+            "objetivo": row[4],
+            "metas_diarias": json.loads(row[5]),
+            "restricoes": json.loads(row[6]),
             "historico_consumido_hoje": consumo_real
         }
+
     return None

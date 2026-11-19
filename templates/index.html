@@ -47,10 +47,10 @@
         </div>
 
         <!-- Tela de Chat (Oculta se não tiver perfil) -->
-        <div id="chat-screen" class="flex-1 flex flex-col {% if precisa_onboarding %}hidden{% endif %}">
+        <div id="chat-screen" class="flex-1 min-h-0 flex flex-col {% if precisa_onboarding %}hidden{% endif %}">
             
             <!-- Mensagens -->
-            <div id="chat-box" class="flex-1 p-4 overflow-y-auto space-y-4 bg-gray-50">
+            <div id="chat-box" class="flex-1 min-h-0 p-4 overflow-y-auto space-y-4 bg-gray-50">
                 <div class="flex items-start">
                     <div class="bg-blue-100 text-blue-900 p-3 rounded-tr-xl rounded-bl-xl rounded-br-xl max-w-[80%] shadow-sm">
                         Olá{% if perfil %}, <b>{{ perfil.nome }}</b>{% endif %}! Relate seu dia. O que você comeu fora do plano e como foi o treino hoje?
