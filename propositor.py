@@ -1,8 +1,10 @@
+
 from dotenv import load_dotenv
 from langchain_groq import ChatGroq
 from langchain_core.prompts import ChatPromptTemplate
 from pydantic import BaseModel, Field
 from typing import List
+import unicodedata
 
 from ferramentas import (
     calcular_nutrientes_refeicao,
@@ -104,6 +106,10 @@ cadeia_proposta_estruturada = (
 )
 
 
+# =========================
+# PROMPT DE CORREÇÃO
+# =========================
+
 prompt_correcao_refeicao = ChatPromptTemplate.from_messages([
     ("system", """
 Você é o NutrIA, um assistente de nutrição esportiva.
@@ -144,10 +150,130 @@ Corrija a refeição com base nesses dados.
 """)
 ])
 
+
 cadeia_correcao_refeicao = (
     prompt_correcao_refeicao
     | llm.with_structured_output(RefeicaoProposta)
 )
+
+
+# =========================
+# PROMPT DE SUBSTITUIÇÃO
+# =========================
+
+prompt_substituicao = ChatPromptTemplate.from_messages([
+    ("system", """
+Você é o NutrIA, um assistente de nutrição esportiva.
+
+Sua tarefa é substituir um alimento de uma refeição já existente.
+
+O usuário informou que não pode ou não deseja consumir determinado alimento.
+
+Sua função é analisar a refeição completa e escolher uma alternativa
+adequada, considerando o motivo da substituição e o contexto nutricional.
+
+REGRAS IMPORTANTES:
+
+- Substitua obrigatoriamente o alimento indicado.
+- Não mantenha o alimento que o usuário deseja retirar.
+- Não gere uma refeição completamente diferente.
+- Preserve todos os demais alimentos e suas quantidades sempre que possível.
+- Escolha uma alternativa que tenha função culinária e nutricional semelhante.
+- Considere o perfil, objetivo, restrições e saldo nutricional do usuário.
+- Prefira alimentos que possam ser identificados na tabela TACO.
+- Considere a quantidade necessária da alternativa, não apenas a mesma
+  quantidade em gramas do alimento original.
+- Não invente valores nutricionais.
+- Não inclua calorias ou macronutrientes.
+- Não afirme que a refeição está nutricionalmente validada.
+  O Python fará os cálculos e a validação.
+- Não inclua quantidades iguais ou inferiores a zero.
+
+SOBRE O MOTIVO:
+
+- Se for alergia, exclua completamente o alimento indicado.
+- Não escolha alimentos que contenham o alérgeno informado.
+- Se houver incerteza sobre a segurança da alternativa para a alergia,
+  não improvise: sinalize a incerteza na justificativa.
+- Se for preferência pessoal, escolha uma alternativa que combine
+  com a refeição e preserve seu propósito nutricional.
+- Se for indisponibilidade, considere outra opção acessível.
+
+A resposta estruturada deve conter a refeição completa, incluindo
+os alimentos que permanecerão iguais e o alimento substituto.
+"""),
+
+    ("user", """
+PERFIL DO USUÁRIO:
+{perfil}
+
+REFEIÇÃO ORIGINAL:
+{refeicao_original}
+
+ALIMENTO QUE DEVE SER SUBSTITUÍDO:
+{alimento_a_substituir}
+
+MOTIVO DA SUBSTITUIÇÃO:
+{motivo_substituicao}
+
+CONSUMO ACUMULADO:
+{consumo_acumulado}
+
+SALDO NUTRICIONAL DISPONÍVEL:
+{saldo_restante}
+
+Faça a substituição e apresente a refeição completa atualizada.
+""")
+])
+
+
+cadeia_substituicao = (
+    prompt_substituicao
+    | llm.with_structured_output(RefeicaoProposta)
+)
+
+
+# =========================
+# FUNÇÕES AUXILIARES
+# =========================
+
+def converter_proposta_para_dict(proposta):
+    if hasattr(proposta, "model_dump"):
+        return proposta.model_dump()
+    elif hasattr(proposta, "dict"):
+        return proposta.dict()
+
+    return proposta
+
+
+def normalizar_texto(texto):
+    texto = str(texto).lower().strip()
+
+    texto = unicodedata.normalize("NFD", texto)
+
+    texto = "".join(
+        caractere
+        for caractere in texto
+        if unicodedata.category(caractere) != "Mn"
+    )
+
+    return texto
+
+
+def alimento_corresponde(nome_alimento, alimento_procurado):
+    nome = normalizar_texto(nome_alimento)
+    procurado = normalizar_texto(alimento_procurado)
+
+    return procurado in nome
+
+
+def validar_quantidades(alimentos):
+    return [
+        alimento
+        for alimento in alimentos
+        if float(alimento["quantidade_gramas"]) > 0
+    ]
+
 
 # =========================
 # FORMATAÇÃO DA RESPOSTA
@@ -216,13 +342,51 @@ def formatar_refeicao(
     return "\n".join(linhas)
 
 
-def converter_proposta_para_dict(proposta):
-    if hasattr(proposta, "model_dump"):
-        return proposta.model_dump()
-    elif hasattr(proposta, "dict"):
-        return proposta.dict()
+def acrescentar_validacao(resposta, validacao):
 
-    return proposta
+    validacao_aprovada = (
+        validacao["aprovada"]
+        and validacao["validacao_completa"]
+    )
+
+    if not validacao["validacao_completa"]:
+        resposta += "\n\n⚠️ **Validação nutricional incompleta**"
+        resposta += (
+            "\nNem todos os alimentos foram identificados na TACO. "
+            "Os valores apresentados são parciais e não permitem "
+            "validar a refeição completa."
+        )
+
+    if validacao["excedentes"]:
+        resposta += (
+            "\n\n⚠️ **A refeição ultrapassa o saldo disponível:**"
+        )
+
+        for item in validacao["excedentes"]:
+            resposta += (
+                f"\n- {item['nutriente'].capitalize()}: "
+                f"{item['proposto']} propostos / "
+                f"{item['disponivel']} disponíveis "
+                f"(excesso de {item['excesso']})"
+            )
+
+    if validacao_aprovada:
+        resposta += (
+            "\n\n✅ Refeição validada: todos os nutrientes "
+            "estão dentro do saldo disponível."
+        )
+
+    elif (
+        validacao["validacao_completa"]
+        and not validacao["aprovada"]
+        and not validacao["excedentes"]
+    ):
+        resposta += (
+            "\n\n⚠️ A refeição não foi aprovada na validação nutricional."
+        )
+
+    return resposta
+
 
 # =========================
 # FUNÇÃO PRINCIPAL
@@ -232,13 +396,30 @@ def propor_refeicao(
     perfil: dict,
     dados_calculo: dict,
     refeicao_alvo: str = None,
-    intensidade_treino: str = "nenhum"
-) -> str:
+    intensidade_treino: str = "nenhum",
+    retornar_dados: bool = False
+):
+
+    def montar_retorno(
+        resposta,
+        refeicao=None,
+        resultado_nutricional=None,
+        validacao=None
+    ):
+        if retornar_dados:
+            return {
+                "resposta": resposta,
+                "refeicao": refeicao,
+                "resultado_nutricional": resultado_nutricional,
+                "validacao": validacao
+            }
+
+        return resposta
 
     refeicao = refeicao_alvo or "próxima refeição"
 
     try:
-        # 1. LLM gera a refeição inicial
+        # 1. Gerar a refeição
         proposta = cadeia_proposta_estruturada.invoke({
             "perfil": str(perfil),
             "refeicao_alvo": refeicao,
@@ -254,27 +435,29 @@ def propor_refeicao(
         proposta = converter_proposta_para_dict(proposta)
 
         # 2. Validar quantidades
-        alimentos_validos = [
-            alimento
-            for alimento in proposta["alimentos"]
-            if alimento["quantidade_gramas"] > 0
-        ]
+        alimentos_validos = validar_quantidades(
+            proposta["alimentos"]
+        )
 
         if not alimentos_validos:
-            return "Não foi possível gerar uma refeição com quantidades válidas."
+            return montar_retorno(
+                "Não foi possível gerar uma refeição com quantidades válidas."
+            )
 
-        # 3. Calcular os nutrientes da primeira proposta
+        proposta["alimentos"] = alimentos_validos
+
+        # 3. Calcular nutrientes
         resultado_nutricional = calcular_nutrientes_refeicao(
             alimentos_validos
         )
 
-        # 4. Validar a primeira proposta
+        # 4. Validar refeição
         validacao = validar_refeicao_com_saldo(
             resultado_nutricional,
             dados_calculo.get("saldo_restante", {})
         )
 
-        # 5. Tentar corrigir se houver excedentes e o cálculo estiver completo
+        # 5. Tentar corrigir excedentes
         if (
             validacao["excedentes"]
             and validacao["validacao_completa"]
@@ -296,27 +479,22 @@ def propor_refeicao(
                     proposta_corrigida
                 )
 
-                alimentos_corrigidos = [
-                    alimento
-                    for alimento in proposta_corrigida["alimentos"]
-                    if alimento["quantidade_gramas"] > 0
-                ]
+                alimentos_corrigidos = validar_quantidades(
+                    proposta_corrigida["alimentos"]
+                )
 
                 if alimentos_corrigidos:
+                    proposta_corrigida["alimentos"] = alimentos_corrigidos
 
-                    # 6. Recalcular os nutrientes da refeição corrigida
                     resultado_corrigido = calcular_nutrientes_refeicao(
                         alimentos_corrigidos
                     )
 
-                    # 7. Validar novamente usando o Python
                     validacao_corrigida = validar_refeicao_com_saldo(
                         resultado_corrigido,
                         dados_calculo.get("saldo_restante", {})
                     )
 
-                    # Só substitui a proposta original se a correção
-                    # estiver completamente calculada e aprovada.
                     if (
                         validacao_corrigida["aprovada"]
                         and validacao_corrigida["validacao_completa"]
@@ -335,47 +513,187 @@ def propor_refeicao(
 
             except Exception as erro_correcao:
                 print(f"⚠️ Erro na tentativa de correção: {erro_correcao}")
-                print("Mantendo a proposta original.")
 
-        # 8. Montar resposta com a refeição final
+        # 6. Formatar resposta
         resposta = formatar_refeicao(
             proposta,
             resultado_nutricional,
             dados_calculo
         )
 
-        # 9. Informar o resultado da validação final
-        if not validacao["aprovada"]:
+        resposta = acrescentar_validacao(
+            resposta,
+            validacao
+        )
 
-            if not validacao["validacao_completa"]:
-                resposta += "\n\n⚠️ **Validação nutricional incompleta**"
-                resposta += (
-                    "\nNem todos os alimentos foram identificados na TACO. "
-                    "Os valores apresentados são parciais e não permitem "
-                    "validar a refeição completa."
-                )
-
-            if validacao["excedentes"]:
-                resposta += (
-                    "\n\n⚠️ **A refeição ultrapassa o saldo disponível:**"
-                )
-
-                for item in validacao["excedentes"]:
-                    resposta += (
-                        f"\n- {item['nutriente'].capitalize()}: "
-                        f"{item['proposto']} propostos / "
-                        f"{item['disponivel']} disponíveis "
-                        f"(excesso de {item['excesso']})"
-                    )
-
-        else:
-            resposta += (
-                "\n\n✅ Refeição validada: todos os nutrientes "
-                "estão dentro do saldo disponível."
-            )
-
-        return resposta
+        return montar_retorno(
+            resposta,
+            proposta,
+            resultado_nutricional,
+            validacao
+        )
 
     except Exception as erro:
         print(f"Erro ao propor refeição: {erro}")
-        return "Não consegui gerar e calcular a refeição neste momento."
+
+        return montar_retorno(
+            "Não consegui gerar e calcular a refeição neste momento."
+        )
+
+
+# =========================
+# SUBSTITUIÇÃO DE ALIMENTO
+# =========================
+
+def substituir_alimento(
+    perfil: dict,
+    dados_calculo: dict,
+    refeicao_atual: dict,
+    alimento_a_substituir: str,
+    motivo_substituicao: str = None
+):
+
+    def retorno_erro(mensagem):
+        return {
+            "resposta": mensagem,
+            "refeicao": None,
+            "resultado_nutricional": None,
+            "validacao": None
+        }
+
+    try:
+        if not refeicao_atual or not refeicao_atual.get("alimentos"):
+            return retorno_erro(
+                "Não encontrei uma refeição válida para atualizar."
+            )
+
+        if not alimento_a_substituir:
+            return retorno_erro(
+                "Não consegui identificar qual alimento você deseja substituir."
+            )
+
+        # 1. Encontrar o alimento na refeição original
+        alimentos_originais = refeicao_atual["alimentos"]
+
+        alimentos_para_manter = [
+            alimento
+            for alimento in alimentos_originais
+            if not alimento_corresponde(
+                alimento["nome"],
+                alimento_a_substituir
+            )
+        ]
+
+        alimentos_encontrados = (
+            len(alimentos_para_manter) < len(alimentos_originais)
+        )
+
+        if not alimentos_encontrados:
+            return retorno_erro(
+                f"Não encontrei {alimento_a_substituir} "
+                "na última refeição sugerida. "
+                "Confira o nome do alimento que deseja substituir."
+            )
+
+        # 2. Pedir à IA uma nova versão da refeição
+        proposta_ia = cadeia_substituicao.invoke({
+            "perfil": str(perfil),
+            "refeicao_original": str(refeicao_atual),
+            "alimento_a_substituir": alimento_a_substituir,
+            "motivo_substituicao": (
+                motivo_substituicao or "Não informado"
+            ),
+            "consumo_acumulado": str(
+                dados_calculo.get("consumo_acumulado", {})
+            ),
+            "saldo_restante": str(
+                dados_calculo.get("saldo_restante", {})
+            )
+        })
+
+        proposta_ia = converter_proposta_para_dict(proposta_ia)
+
+        # 3. Identificar os alimentos novos sugeridos pela IA.
+        # Os alimentos originais que não foram selecionados para
+        # substituição serão preservados pelo Python.
+        novos_alimentos = []
+
+        nomes_originais = {
+            normalizar_texto(alimento["nome"])
+            for alimento in alimentos_para_manter
+        }
+
+        for alimento in proposta_ia["alimentos"]:
+            nome_normalizado = normalizar_texto(alimento["nome"])
+
+            if nome_normalizado not in nomes_originais:
+                novos_alimentos.append(alimento)
+
+        novos_alimentos = validar_quantidades(novos_alimentos)
+
+        if not novos_alimentos:
+            return retorno_erro(
+                "Não consegui identificar uma alternativa válida "
+                "para substituir esse alimento. Tente novamente."
+            )
+
+        # 4. Garantir que o alimento retirado não permaneça
+        # na refeição, independentemente da resposta da IA.
+        for novo_alimento in novos_alimentos:
+            if alimento_corresponde(
+                novo_alimento["nome"],
+                alimento_a_substituir
+            ):
+                return retorno_erro(
+                    "A alternativa gerada ainda contém o alimento "
+                    "que você deseja retirar. Não atualizei a refeição."
+                )
+
+        # 5. Reconstruir a refeição:
+        # alimentos originais preservados + novas alternativas
+        nova_lista_alimentos = (
+            alimentos_para_manter + novos_alimentos
+        )
+
+        nova_refeicao = {
+            "nome_refeicao": refeicao_atual["nome_refeicao"],
+            "alimentos": nova_lista_alimentos,
+            "justificativa": proposta_ia["justificativa"]
+        }
+
+        # 6. Calcular novamente a refeição completa pela TACO
+        resultado_nutricional = calcular_nutrientes_refeicao(
+            nova_lista_alimentos
+        )
+
+        # 7. Validar novamente usando o saldo atual
+        validacao = validar_refeicao_com_saldo(
+            resultado_nutricional,
+            dados_calculo.get("saldo_restante", {})
+        )
+
+        # 8. Montar a resposta atualizada
+        resposta = formatar_refeicao(
+            nova_refeicao,
+            resultado_nutricional,
+            dados_calculo
+        )
+
+        resposta = acrescentar_validacao(
+            resposta,
+            validacao
+        )
+
+        return {
+            "resposta": resposta,
+            "refeicao": nova_refeicao,
+            "resultado_nutricional": resultado_nutricional,
+            "validacao": validacao
+        }
+
+    except Exception as erro:
+        print(f"Erro ao substituir alimento: {erro}")
+
+        return retorno_erro(
+            "Não consegui realizar a substituição neste momento."
+        )

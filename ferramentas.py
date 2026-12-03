@@ -85,7 +85,9 @@ def buscar_candidatos_taco(nome_alimento: str) -> list:
         "cubos", "cubo", "picado", "picada",
         "fatiado", "fatiada", "cortado", "cortada",
         "no", "na", "ao", "a",
-        "vapor", "file"
+        "vapor", "file",
+        "branco", "branca",
+        "polpa"
     }
 
     palavras_busca = palavras - descritores
