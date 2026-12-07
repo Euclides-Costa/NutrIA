@@ -9,17 +9,17 @@ from langchain_groq import ChatGroq
 from perfil_db import init_db, obter_perfil_usuario, criar_perfil
 from extrator import extrair_informacoes_relato
 from ferramentas import calcular_saldo_macros
+from busca_produtos import inicializar_catalogo
 from propositor import propor_refeicao, substituir_alimento
 
 
 load_dotenv()
 
 app = Flask(__name__)
-app.secret_key = os.urandom(32)
+app.secret_key = os.getenv("FLASK_SECRET_KEY", os.urandom(32))
 
 api_key = os.getenv("GROQ_API_KEY")
 
-# Armazena a última refeição de cada sessão em memória
 refeicoes_por_sessao = {}
 
 
@@ -35,9 +35,6 @@ llm_conversa = ChatGroq(
 
 
 def responder_assistente(mensagem, perfil, contexto_adicional=""):
-    """
-    Gera respostas conversacionais sem acionar o propositor de refeições.
-    """
 
     prompt = f"""
 Você é o NutrIA, um assistente de nutrição esportiva.
@@ -56,26 +53,213 @@ REGRAS:
 - Considere o perfil do usuário quando for relevante.
 - Não sugira refeições automaticamente.
 - Não invente informações nutricionais, valores ou cálculos.
-- Quando não tiver dados suficientes, explique isso ao usuário.
-- Não afirme que um alimento foi registrado se isso não estiver
-  confirmado pelo sistema.
+- Quando não tiver dados suficientes, explique isso.
+- Não afirme que um alimento foi registrado sem confirmação do sistema.
 - Não substitua a orientação de um profissional de saúde.
-- Quando o usuário expressar fome ou vontade de comer,
-  converse e pergunte o que ele pretende comer.
-- Pergunte também quais alimentos ele tem disponíveis,
-  quando isso for relevante.
-- Não sugira refeições espontaneamente.
-- Não transforme automaticamente a disponibilidade de
-  alimentos em um pedido de sugestão.
-- Só acione sugestões de refeições quando o usuário
-  solicitar explicitamente.
+- Quando o usuário expressar fome, pergunte o que pretende comer.
+- Não transforme disponibilidade de alimentos em pedido de sugestão.
+- Só sugira refeições quando o usuário solicitar explicitamente.
+- Evite listas longas quando uma resposta curta for suficiente.
 
 MENSAGEM DO USUÁRIO:
 {mensagem}
 """
 
     resposta = llm_conversa.invoke(prompt)
+
     return resposta.content
+
+
+# =========================
+# RESPOSTA DE REGISTRO
+# =========================
+
+def formatar_resposta_registro(calculo):
+    """
+    Monta a resposta utilizando exclusivamente os dados calculados
+    pelo Python. O LLM não interpreta nem inventa os resultados.
+    """
+
+    alimentos = calculo.get("alimentos_calculados", [])
+    pendencias = calculo.get("pendencias", [])
+    estimativas = calculo.get("estimativas", [])
+    consumo = calculo.get("consumo_acumulado", {})
+
+    partes = []
+
+    # ---------------------------------
+    # ALIMENTOS REGISTRADOS
+    # ---------------------------------
+
+    if alimentos:
+
+        nomes = [
+            item["alimento"]
+            for item in alimentos
+        ]
+
+        partes.append(
+            "Boa! Consegui registrar: "
+            + ", ".join(nomes)
+            + "."
+        )
+
+    else:
+        partes.append(
+            "Não consegui registrar nenhum alimento deste relato "
+            "com os dados disponíveis."
+        )
+
+    # ---------------------------------
+    # PRODUTOS IDENTIFICADOS
+    # ---------------------------------
+
+    produtos_identificados = [
+        item for item in alimentos
+        if item.get("produto")
+    ]
+
+    for item in produtos_identificados:
+
+        produto = item["produto"]
+
+        mensagem_produto = (
+            f"Identifiquei o produto {produto['marca']} "
+            f"{produto['modelo']}"
+        )
+
+        if produto.get("sabor"):
+            mensagem_produto += (
+                f", sabor {produto['sabor']}"
+            )
+
+        mensagem_produto += (
+            f". Porção de referência: {produto['porcao_g']} g. "
+            f"Fonte: {produto['fonte_url']}"
+        )
+
+        partes.append(mensagem_produto)
+
+    # ---------------------------------
+    # ESTIMATIVAS
+    # ---------------------------------
+
+    if estimativas:
+
+        descricoes = []
+
+        for item in estimativas:
+
+            descricoes.append(
+                f"{item['alimento']} foi calculado usando "
+                f"{item['referencia_utilizada']} como referência."
+            )
+
+        partes.append(
+            "Alguns valores são estimativas: "
+            + " ".join(descricoes)
+        )
+
+    # ---------------------------------
+    # CALORIAS DA OPERAÇÃO
+    # ---------------------------------
+
+    if alimentos:
+
+        calorias_operacao = sum(
+            item["macros"]["kcal"]
+            for item in alimentos
+        )
+
+        partes.append(
+            "O consumo registrado nesta operação foi de "
+            f"{calorias_operacao:.1f} kcal."
+        )
+
+    # ---------------------------------
+    # PENDÊNCIAS
+    # ---------------------------------
+
+    if pendencias:
+
+        mensagens_pendencia = []
+
+        for item in pendencias:
+
+            nome = item["alimento"]
+            motivo = item["motivo"]
+            justificativa = item.get("justificativa")
+
+            if motivo == "produto_identificacao_necessaria":
+
+                mensagens_pendencia.append(
+                    f"Para calcular o {nome}, preciso que você "
+                    "informe a marca e o modelo do whey. "
+                    "Se souber, informe também o sabor."
+                )
+
+            elif motivo == "dados_externos":
+
+                mensagens_pendencia.append(
+                    justificativa
+                    or (
+                        f"Não consegui confirmar os dados nutricionais "
+                        f"de {nome}. Não registrei esse alimento."
+                    )
+                )
+
+            elif motivo == "ambiguo":
+
+                opcoes = item.get("opcoes", [])
+
+                if opcoes:
+
+                    mensagens_pendencia.append(
+                        f"Preciso identificar melhor o alimento "
+                        f"'{nome}'. As opções encontradas foram: "
+                        + ", ".join(opcoes[:5])
+                        + "."
+                    )
+
+                else:
+
+                    mensagens_pendencia.append(
+                        f"Preciso de mais detalhes sobre '{nome}'."
+                    )
+
+            elif motivo == "quantidade_indefinida":
+
+                mensagens_pendencia.append(
+                    f"Não consegui identificar a quantidade de {nome}."
+                )
+
+            else:
+
+                mensagens_pendencia.append(
+                    justificativa
+                    or (
+                        f"Não encontrei uma correspondência adequada "
+                        f"para {nome} na tabela nutricional."
+                    )
+                )
+
+        partes.append(" ".join(mensagens_pendencia))
+
+    # ---------------------------------
+    # CONSUMO ACUMULADO
+    # ---------------------------------
+
+    if consumo:
+
+        partes.append(
+            "Seu consumo acumulado hoje está em "
+            f"{consumo.get('calorias', 0):.1f} kcal, "
+            f"{consumo.get('proteinas_g', 0):.1f} g de proteínas, "
+            f"{consumo.get('carboidratos_g', 0):.1f} g de carboidratos "
+            f"e {consumo.get('gorduras_g', 0):.1f} g de gorduras."
+        )
+
+    return "\n\n".join(partes)
 
 
 # =========================
@@ -84,10 +268,13 @@ MENSAGEM DO USUÁRIO:
 
 @app.route("/")
 def index():
+
     init_db()
+    inicializar_catalogo()
+
     perfil = obter_perfil_usuario(1)
 
-    precisa_onboarding = True if not perfil else False
+    precisa_onboarding = not bool(perfil)
 
     return render_template(
         "index.html",
@@ -102,12 +289,14 @@ def index():
 
 @app.route("/api/onboarding", methods=["POST"])
 def onboarding():
-    dados = request.json
+
+    dados = request.json or {}
 
     restricoes = [
         r.strip()
         for r in dados.get("restricoes", "").split(",")
-    ] if dados.get("restricoes") else []
+        if r.strip()
+    ]
 
     criar_perfil(
         nome=dados["nome"],
@@ -127,18 +316,18 @@ def onboarding():
 
 @app.route("/api/chat", methods=["POST"])
 def chat():
-    dados = request.json
 
-    # 1. Identificar a conversa atual
+    dados = request.json or {}
+
     if "id_conversa" not in session:
         session["id_conversa"] = str(uuid4())
 
     id_conversa = session["id_conversa"]
 
-    # 2. Recuperar a última refeição proposta nesta conversa
     refeicao_atual = refeicoes_por_sessao.get(id_conversa)
 
     relato = dados.get("mensagem", "").strip()
+
     perfil = obter_perfil_usuario(1)
 
     if not perfil:
@@ -152,82 +341,99 @@ def chat():
         }), 400
 
     try:
-        # 3. Identificar a intenção e extrair informações
+
         dados_extraidos = extrair_informacoes_relato(
             relato,
             api_key,
             refeicao_atual=refeicao_atual
         )
+
+        print("\n========== DADOS EXTRAÍDOS ==========")
+        print(dados_extraidos.model_dump())
+        print("=====================================\n")
+
         intencao = dados_extraidos.intencao
 
-        # 4. Conversa informal
+        # ---------------------------------
+        # CONVERSA INFORMAL
+        # ---------------------------------
+
         if intencao == "conversa":
-            resposta_final = responder_assistente(
+
+            resposta = responder_assistente(
                 relato,
                 perfil
             )
 
             return jsonify({
-                "resposta": resposta_final.replace("\n", "<br>"),
+                "resposta": resposta.replace("\n", "<br>"),
                 "saldo": None,
                 "pendencias": []
             })
 
-        # 5. Dúvidas nutricionais
+        # ---------------------------------
+        # DÚVIDAS NUTRICIONAIS
+        # ---------------------------------
+
         if intencao == "duvida_nutricional":
-            resposta_final = responder_assistente(
+
+            resposta = responder_assistente(
                 relato,
                 perfil,
                 contexto_adicional=(
-                    "O usuário está fazendo uma pergunta sobre nutrição. "
-                    "Responda de forma educativa, sem inventar valores "
-                    "nutricionais ou apresentar cálculos não realizados."
+                    "O usuário fez uma pergunta sobre nutrição. "
+                    "Responda de maneira educativa e não invente "
+                    "valores nutricionais."
                 )
             )
 
             return jsonify({
-                "resposta": resposta_final.replace("\n", "<br>"),
+                "resposta": resposta.replace("\n", "<br>"),
                 "saldo": None,
                 "pendencias": []
             })
 
-        # 6. Preparar alimentos para o cálculo
-        # Uma substituição nunca deve registrar consumo.
+        # ---------------------------------
+        # ALIMENTOS PARA REGISTRO
+        # ---------------------------------
+
         if (
-            dados_extraidos.registrar_consumo
-            and intencao != "substituicao_alimento"
+            intencao == "registro_consumo"
+            and dados_extraidos.registrar_consumo
         ):
+
             alimentos_para_registrar = (
                 dados_extraidos.alimentos_consumidos
             )
+
         else:
+
             alimentos_para_registrar = []
 
-        # 7. Calcular consumo e saldo nutricional
+        # ---------------------------------
+        # CÁLCULO DO SALDO
+        # ---------------------------------
+
         calculo = calcular_saldo_macros(
             perfil,
             alimentos_para_registrar,
             dados_extraidos.intensidade_treino
         )
 
-        # 8. Registro de consumo
+        # ---------------------------------
+        # REGISTRO DE CONSUMO
+        # ---------------------------------
+
         if intencao == "registro_consumo":
 
-            contexto = (
-                "O usuário relatou um novo consumo alimentar. "
-                "Os dados abaixo foram retornados pelo módulo "
-                "de cálculo nutricional. Explique o resultado "
-                "sem sugerir uma nova refeição.\n\n"
-                f"Resultado do cálculo: {calculo}"
+            resposta_final = formatar_resposta_registro(
+                calculo
             )
 
-            resposta_final = responder_assistente(
-                relato,
-                perfil,
-                contexto
-            )
+        # ---------------------------------
+        # SUGESTÃO DE REFEIÇÃO
+        # ---------------------------------
 
-        # 9. Sugestão de refeição
         elif intencao == "sugestao_refeicao":
 
             resultado_proposta = propor_refeicao(
@@ -240,16 +446,20 @@ def chat():
 
             resposta_final = resultado_proposta["resposta"]
 
-            # Guarda a refeição estruturada para possíveis substituições.
             if resultado_proposta.get("refeicao") is not None:
+
                 refeicoes_por_sessao[id_conversa] = (
                     resultado_proposta["refeicao"]
                 )
 
-        # 10. Substituição de alimento
+        # ---------------------------------
+        # SUBSTITUIÇÃO DE ALIMENTO
+        # ---------------------------------
+
         elif intencao == "substituicao_alimento":
 
             if not refeicao_atual:
+
                 resposta_final = (
                     "Ainda não tenho uma refeição recente para atualizar. "
                     "Peça primeiro uma sugestão de refeição e depois "
@@ -257,11 +467,13 @@ def chat():
                 )
 
             elif not dados_extraidos.alimento_a_substituir:
+
                 resposta_final = (
                     "Qual alimento da refeição você deseja substituir?"
                 )
 
             else:
+
                 resultado_substituicao = substituir_alimento(
                     perfil=perfil,
                     dados_calculo=calculo,
@@ -276,34 +488,45 @@ def chat():
 
                 resposta_final = resultado_substituicao["resposta"]
 
-                # Atualiza a refeição armazenada somente quando
-                # a função retornar uma nova estrutura de refeição.
                 if resultado_substituicao.get("refeicao") is not None:
+
                     refeicoes_por_sessao[id_conversa] = (
                         resultado_substituicao["refeicao"]
                     )
 
-        # 11. Outras situações
         else:
+
             resposta_final = responder_assistente(
                 relato,
                 perfil
             )
 
-        # 12. Retornar resposta para a interface
         return jsonify({
-            "resposta": resposta_final,
+            "resposta": resposta_final.replace("\n", "<br>"),
             "saldo": calculo["saldo_restante"],
             "pendencias": calculo.get("pendencias", [])
         })
 
-    except Exception as e:
-        print(f"Erro no chat web: {e}")
+    except Exception as erro:
+
+        import traceback
+
+        print("\n========== ERRO NO CHAT ==========")
+        traceback.print_exc()
+        print("==================================\n")
 
         return jsonify({
             "erro": "Ocorreu um erro ao processar sua mensagem."
         }), 500
 
 
+# =========================
+# INICIALIZAÇÃO
+# =========================
+
 if __name__ == "__main__":
+
+    init_db()
+    inicializar_catalogo()
+
     app.run(debug=True)

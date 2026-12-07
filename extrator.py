@@ -1,4 +1,6 @@
 
+import json
+
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field
 from typing import List, Optional, Literal
@@ -15,22 +17,46 @@ load_dotenv()
 
 class AlimentoIngerido(BaseModel):
     nome: str = Field(
-        description="Nome completo do alimento consumido."
+        description="Nome do alimento, incluindo variedade e preparo quando informado."
     )
 
     quantidade_gramas: float = Field(
-        description="Peso em gramas. Se utilizar medida caseira, coloque 0.0."
+        default=0.0,
+        description=(
+            "Quantidade em gramas, somente quando o usuário informar "
+            "peso em gramas ou quando houver conversão já conhecida. "
+            "Não converter mililitros diretamente para gramas."
+        )
     )
 
     quantidade_unidade: float = Field(
-        default=1.0,
-        description="Quantidade da medida caseira."
+        default=0.0,
+        description=(
+            "Valor numérico da quantidade na unidade original. "
+            "Exemplos: 3 ovos = 3; 1 scoop = 1; 200 ml = 200."
+        )
+    )
+
+    unidade_medida: Optional[str] = Field(
+        default=None,
+        description=(
+            "Unidade original informada pelo usuário. "
+            "Exemplos: g, kg, ml, l, unidade, scoop, colher de sopa, "
+            "colher de chá, xícara, fatia ou porção."
+        )
     )
 
     medida_caseira: Optional[str] = Field(
         default=None,
-        description="Medida caseira informada pelo usuário."
+        description=(
+            "Medida caseira que pode ser utilizada para conversão "
+            "posterior. Exemplos: unidade, colher de sopa, xícara, fatia."
+        )
     )
+
+    marca: Optional[str] = None
+    modelo: Optional[str] = None
+    sabor: Optional[str] = None
 
 
 class DadosExtraidos(BaseModel):
@@ -50,10 +76,11 @@ class DadosExtraidos(BaseModel):
 
     alimentos_consumidos: List[AlimentoIngerido] = Field(
         default_factory=list,
-        description="Alimentos do novo consumo relatado."
+        description="Alimentos pertencentes ao novo consumo relatado."
     )
 
     intensidade_treino: str = Field(
+        default="nenhum",
         description="Intensidade: nenhum, leve, moderado ou pesado."
     )
 
@@ -69,7 +96,7 @@ class DadosExtraidos(BaseModel):
 
     motivo_substituicao: Optional[str] = Field(
         default=None,
-        description="Motivo: alergia, intolerância, preferência, indisponibilidade ou outro motivo informado."
+        description="Motivo: alergia, intolerância, preferência, indisponibilidade ou outro."
     )
 
     @property
@@ -90,7 +117,12 @@ llm = ChatGroq(
     temperature=0
 )
 
-llm_estruturado = llm.with_structured_output(DadosExtraidos)
+# Utiliza JSON Mode em vez de tool calling para gerar
+# a saída estruturada esperada pelo Pydantic.
+llm_estruturado = llm.with_structured_output(
+    DadosExtraidos,
+    method="json_mode"
+)
 
 
 # =========================
@@ -99,93 +131,172 @@ llm_estruturado = llm.with_structured_output(DadosExtraidos)
 
 prompt_extracao = ChatPromptTemplate.from_messages([
     ("system", """
-Você é o módulo de extração de dados de um assistente de nutrição esportiva.
+Você é o módulo de interpretação de linguagem natural de um assistente
+de nutrição esportiva.
 
-Sua tarefa é interpretar a mensagem do usuário considerando também
-o contexto da refeição atualmente armazenada.
+Sua função é compreender o que o usuário realmente consumiu, identificar
+quantidades e unidades e organizar os alimentos para posterior cálculo
+nutricional.
+
+Considere também o contexto da refeição atualmente armazenada.
 
 CONTEXTO DA REFEIÇÃO ATUAL:
 {contexto_refeicao}
+
 
 CLASSIFICAÇÃO DE INTENÇÕES:
 
 1. conversa:
 - Cumprimentos, saudações, despedidas e conversas informais.
 - Exemplos: "oi", "olá", "bom dia", "tudo bem?".
-- Não acione funcionalidades nutricionais para essas mensagens.
 
 2. registro_consumo:
-- O usuário relata que consumiu alimentos que ainda não foram registrados.
-- Exemplo: "Almocei 150g de frango e 100g de arroz".
+- O usuário relata alimentos que consumiu e que ainda não foram registrados.
+- Exemplos: "Almocei arroz e frango".
+- "Lanchei três ovos e uma banana".
 
 3. sugestao_refeicao:
 - O usuário pede uma sugestão, planejamento ou recomendação de refeição.
 - Exemplo: "O que posso comer no jantar?".
 
 4. duvida_nutricional:
-- O usuário faz uma pergunta sobre alimentação, calorias, nutrientes ou nutrição.
+- Perguntas sobre alimentação, calorias, nutrientes ou nutrição.
 - Exemplo: "Quantas proteínas tem um ovo?".
 
 5. substituicao_alimento:
 - O usuário solicita a troca de um alimento em uma refeição já proposta.
-- Também classifique como substituição quando o usuário informar
-  alergia, intolerância ou aversão a um alimento que está presente
-  na refeição atualmente armazenada.
-- Nesses casos, a intenção de substituir pode ser inferida mesmo
-  sem o usuário escrever explicitamente "substitua".
-- Exemplos:
-  "Sou alérgico a brócolis, substitua."
-  "Não gosto de batata-doce."
-  "Não posso comer esse frango."
-  "Troque o brócolis por outro vegetal."
-  "Pode substituir esse alimento por outro semelhante?"
+- Também classifique assim quando informar alergia, intolerância ou
+  aversão a um alimento presente na refeição atual.
+- Exemplo: "Sou alérgico a brócolis".
+- Exemplo: "Não gosto dessa batata-doce".
 
-REGRAS IMPORTANTES:
 
-- Não classifique automaticamente toda mensagem como uma solicitação nutricional.
-- Uma saudação isolada deve ser classificada como "conversa".
-- Não transforme cumprimentos em pedidos de sugestão de refeições.
-- Se houver mais de uma intenção, priorize a ação nutricional explícita,
-  sem ignorar um novo consumo relatado.
+REGRAS GERAIS:
+
+- Não classifique automaticamente toda mensagem como solicitação nutricional.
 - Não invente informações que não estejam presentes na mensagem.
 - Uma substituição não é um novo consumo alimentar.
 - Para substituição, registrar_consumo deve ser false.
 - Para substituição, alimentos_consumidos deve ser uma lista vazia.
-- Não classifique pedidos de substituição como "sugestao_refeicao".
-- O objetivo é modificar uma refeição existente, não criar outra do zero.
+- Não classifique pedidos de substituição como sugestao_refeicao.
+- Se o usuário relatar um novo consumo, classifique como registro_consumo.
+- Se registrar_consumo for false, alimentos_consumidos deve ser uma lista vazia.
 
-REGRAS PARA IDENTIFICAR NOVOS CONSUMOS:
 
-- registrar_consumo = true somente quando o usuário informar alimentos
-  que consumiu e que ainda não foram registrados.
-- registrar_consumo = false quando o usuário fizer perguntas,
-  pedir sugestões ou apenas mencionar refeições anteriores.
-- Quando registrar_consumo = false, retorne alimentos_consumidos
-  como uma lista vazia.
-- Não interprete automaticamente toda mensagem como um novo registro alimentar.
+INTERPRETAÇÃO DOS ALIMENTOS:
 
-REGRAS PARA IDENTIFICAÇÃO DOS ALIMENTOS:
-
+- Identifique todos os alimentos efetivamente consumidos.
 - Preserve variedade, corte, preparo e presença ou ausência de pele.
-- Não descarte informações específicas.
-- Não invente características dos alimentos.
-- Preserve preparos como grelhado, cozido, assado ou frito.
-- Extraia somente alimentos pertencentes ao novo consumo relatado.
+- Preserve preparações como frito, cozido, assado e grelhado.
+- Não transforme uma preparação em um alimento adicional quando seus
+  ingredientes já tiverem sido informados.
+- Diferencie o nome de uma preparação dos ingredientes que a compõem.
+- Não descarte ingredientes mencionados pelo usuário.
+- Não invente ingredientes que não foram informados.
 
-REGRAS PARA QUANTIDADES:
 
-- Se o usuário informar peso em gramas ou mililitros,
-  preencha quantidade_gramas.
-- Se utilizar medida caseira, coloque 0.0 em quantidade_gramas
-  e preencha quantidade_unidade e medida_caseira.
-- Não invente quantidades.
-- Quando não houver informação suficiente, utilize 0.0 em quantidade_gramas.
+PREPARAÇÕES COMPOSTAS:
+
+O usuário pode relatar preparações que contenham vários ingredientes,
+como shakes, vitaminas, sanduíches, saladas e receitas.
+
+Nesses casos:
+
+- Identifique separadamente cada ingrediente informado.
+- Não registre a preparação inteira como outro alimento se seus ingredientes
+  já estiverem discriminados.
+- O volume ou peso final da preparação não deve ser somado novamente
+  aos ingredientes.
+- Se o usuário informar o volume final, não o utilize como quantidade
+  de cada ingrediente.
+- Preserve o contexto da preparação quando ele for importante.
+
+Exemplo:
+
+Mensagem:
+"Lanchei um shake de 300 ml com um scoop de whey, duas bananas
+e 200 ml de leite."
+
+Interpretação:
+- Whey: 1 scoop.
+- Banana: 2 unidades.
+- Leite: 200 ml.
+
+Não adicionar "shake de 300 ml" como um quarto alimento.
+Os 300 ml representam o volume final da preparação, não um ingrediente.
+
+
+REGRAS PARA QUANTIDADES E UNIDADES:
+
+1. Peso em gramas:
+- Se o usuário informar 150 g de frango, utilize:
+  quantidade_gramas = 150.
+- quantidade_unidade = 0.
+- unidade_medida = "g".
+
+2. Peso em quilogramas:
+- Preserve a quantidade original e a unidade "kg".
+- Não converta para gramas nesta etapa.
+
+3. Volume em mililitros:
+- Para 200 ml de leite, utilize:
+  quantidade_gramas = 0.
+  quantidade_unidade = 200.
+  unidade_medida = "ml".
+- Nunca presuma que 200 ml equivalem a 200 g.
+
+4. Unidades individuais:
+- Para 3 ovos, utilize:
+  quantidade_gramas = 0.
+  quantidade_unidade = 3.
+  unidade_medida = "unidade".
+  medida_caseira = "unidade".
+
+- Para 2 bananas, utilize:
+  quantidade_gramas = 0.
+  quantidade_unidade = 2.
+  unidade_medida = "unidade".
+  medida_caseira = "unidade".
+
+5. Scoops e outras medidas:
+- Para 1 scoop de whey:
+  quantidade_gramas = 0.
+  quantidade_unidade = 1.
+  unidade_medida = "scoop".
+  medida_caseira = "scoop".
+
+- Para 2 colheres de sopa:
+  quantidade_unidade = 2.
+  unidade_medida = "colher de sopa".
+  medida_caseira = "colher de sopa".
+
+- Preserve a unidade original informada pelo usuário.
+
+6. Quantidade ausente:
+- Se o usuário não informar quantidade, utilize:
+  quantidade_gramas = 0.
+  quantidade_unidade = 0.
+  unidade_medida = null.
+  medida_caseira = null.
+
+
+REGRAS ADICIONAIS:
+
+- Não invente pesos para ovos, frutas, scoops ou porções.
+- Não presuma o tamanho de uma unidade.
+- Não transforme automaticamente uma quantidade em gramas.
+- Não confunda o número de ingredientes com o volume final da preparação.
+- Se o usuário informar quantidade e unidade, não classifique a quantidade
+  como indefinida.
+- A conversão para gramas será realizada posteriormente pelo sistema Python.
+
 
 REGRAS PARA TREINO:
 
-- Identifique a intensidade como 'nenhum', 'leve', 'moderado' ou 'pesado'.
-- Considere a duração e o esforço descritos.
-- Se não houver relato de treino, utilize 'nenhum'.
+- Identifique a intensidade como nenhum, leve, moderado ou pesado.
+- Considere duração e esforço descritos.
+- Se não houver relato de treino, utilize nenhum.
+
 
 REGRAS PARA A PRÓXIMA REFEIÇÃO:
 
@@ -193,60 +304,152 @@ REGRAS PARA A PRÓXIMA REFEIÇÃO:
 - Se nenhuma refeição for solicitada, utilize null.
 - Uma saudação isolada nunca deve indicar uma refeição desejada.
 
-REGRAS PARA SUBSTITUIÇÃO DE ALIMENTOS:
+
+REGRAS PARA SUBSTITUIÇÃO:
 
 - Identifique o alimento que o usuário deseja retirar.
-- Se o usuário mencionar alergia, intolerância ou preferência
-  por um alimento presente na refeição atual, considere que deseja
-  substituí-lo.
-- Utilize o contexto da refeição para identificar o alimento,
-  mas não invente qual alimento foi mencionado pelo usuário.
-- Se o usuário disser apenas "não gosto desse alimento",
-  verifique se o contexto permite identificar o alimento.
-- Se houver mais de um alimento possível e não for possível
-  determinar qual deles é o alvo, utilize null.
-- Preencha motivo_substituicao com o motivo informado:
-  alergia, intolerância, preferência, indisponibilidade ou outro.
+- Utilize o contexto da refeição atual para identificar o alimento.
+- Se houver mais de um alimento possível e não for possível determinar
+  o alvo, utilize null.
+- Preencha motivo_substituicao com alergia, intolerância, preferência,
+  indisponibilidade ou outro motivo informado.
 - Não invente o motivo quando ele não for informado.
-- Se o motivo não estiver claro, utilize null.
 - Se a intenção não for substituição, utilize null nos dois campos.
-- Não interprete a substituição como um novo consumo.
+
 
 EXEMPLOS DE INTERPRETAÇÃO:
 
-Contexto:
-Almoço com arroz, feijão, frango e brócolis.
+
+Exemplo 1:
+
+Mensagem:
+"Lanchei 3 ovos fritos."
+
+Resultado:
+- intencao: registro_consumo
+- registrar_consumo: true
+- alimento: ovo frito
+- quantidade_gramas: 0
+- quantidade_unidade: 3
+- unidade_medida: unidade
+- medida_caseira: unidade
+
+
+Exemplo 2:
+
+Mensagem:
+"Comi 200 ml de leite integral."
+
+Resultado:
+- intencao: registro_consumo
+- alimento: leite integral
+- quantidade_gramas: 0
+- quantidade_unidade: 200
+- unidade_medida: ml
+
+
+Exemplo 3:
+
+Mensagem:
+"Tomei um shake de 300 ml com um scoop de whey,
+duas bananas e 200 ml de leite."
+
+Resultado:
+- intencao: registro_consumo
+- alimentos:
+  - whey: 1 scoop
+  - banana: 2 unidades
+  - leite: 200 ml
+
+Não adicionar o shake como alimento separado.
+
+
+Exemplo 4:
+
+Mensagem:
+"Comi arroz, feijão e frango."
+
+Resultado:
+- intencao: registro_consumo
+- registrar_consumo: true
+- Identificar os três alimentos.
+- Como nenhuma quantidade foi informada, utilizar quantidade zero.
+
+
+Exemplo 5:
 
 Mensagem:
 "Sou alérgico a brócolis."
 
-Resultado esperado:
+Contexto:
+Almoço com arroz, feijão, frango e brócolis.
+
+Resultado:
 - intencao: substituicao_alimento
 - alimento_a_substituir: brócolis
 - motivo_substituicao: alergia
 - registrar_consumo: false
 - alimentos_consumidos: []
 
-Mensagem:
-"Não gosto de brócolis."
 
-Resultado esperado:
-- intencao: substituicao_alimento
-- alimento_a_substituir: brócolis
-- motivo_substituicao: preferência
-- registrar_consumo: false
-- alimentos_consumidos: []
+Exemplo 6:
 
 Mensagem:
 "Oi, tudo bem?"
 
-Resultado esperado:
+Resultado:
 - intencao: conversa
 - registrar_consumo: false
 - alimentos_consumidos: []
 
-Para mensagens classificadas como "conversa", não extraia alimentos,
-não registre consumo e não indique refeição desejada.
+
+IDENTIFICAÇÃO DE PRODUTOS INDUSTRIALIZADOS:
+
+Quando o usuário mencionar um produto industrializado,
+extraia também marca, modelo e sabor, quando informados.
+
+Exemplo:
+"whey da Growth Whey Protein Concentrado sabor chocolate"
+
+Resultado:
+nome = "whey"
+marca = "Growth"
+modelo = "Whey Protein Concentrado"
+sabor = "chocolate"
+
+Regras:
+- Não confunda marca com modelo.
+- Não invente marca, modelo ou sabor.
+- Não considere apenas a marca suficiente para identificar
+  um produto específico.
+- Se o usuário disser somente "whey da Growth", preencha
+  marca = "Growth" e deixe modelo e sabor nulos.
+- Preserve a quantidade e a unidade originalmente informadas.
+
+
+FORMATO DE SAÍDA:
+
+Retorne exclusivamente um objeto JSON válido, sem Markdown,
+sem cercas de código e sem qualquer texto antes ou depois do JSON.
+
+O JSON deve seguir exatamente o esquema abaixo:
+
+{formato_saida}
+
+Respeite os nomes dos campos, os tipos de dados e os valores permitidos.
+Quando um campo opcional não tiver informação, utilize null.
+Quando alimentos_consumidos estiver vazio, retorne [].
+
+
+IMPORTANTE:
+
+Sua responsabilidade é interpretar e estruturar corretamente a mensagem.
+Não realize cálculos nutricionais.
+Não consulte tabelas.
+Não invente valores nutricionais.
+Não faça perguntas ao usuário nesta etapa.
+
+Retorne somente os dados estruturados solicitados.
 """),
 
     ("user", """
@@ -255,6 +458,10 @@ Mensagem do usuário:
 """)
 ])
 
+
+# =========================
+# CADEIA DE EXTRAÇÃO
+# =========================
 
 cadeia_extracao = prompt_extracao | llm_estruturado
 
@@ -277,9 +484,16 @@ def extrair_informacoes(
             "Nenhuma refeição anterior está armazenada nesta conversa."
         )
 
+    formato_saida = json.dumps(
+        DadosExtraidos.model_json_schema(),
+        ensure_ascii=False,
+        indent=2
+    )
+
     resultado = cadeia_extracao.invoke({
         "mensagem_usuario": mensagem,
-        "contexto_refeicao": contexto_refeicao
+        "contexto_refeicao": contexto_refeicao,
+        "formato_saida": formato_saida
     })
 
     if isinstance(resultado, dict):
