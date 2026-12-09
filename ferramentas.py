@@ -1,13 +1,9 @@
-
 import sqlite3
 import re
 import unicodedata
 
-from perfil_db import registrar_consumo_hoje, obter_consumo_hoje
+from perfil_db import registrar_consumo_hoje, obter_consumo_hoje, DB_PATH
 from busca_produtos import obter_ou_buscar_produto
-
-
-DB_PATH = "nutria.db"
 
 
 # =========================
@@ -51,78 +47,20 @@ def _carregar_alimentos_taco():
 # CONVERSÃO DE MEDIDAS
 # =========================
 
-def converter_medida_caseira_para_gramas(
-    nome_alimento: str,
-    medida: str,
-    qtd_unidade: float
-) -> float:
-
-    nome = normalizar_nome(nome_alimento)
-    medida_norm = normalizar_nome(medida)
-
-    quantidade = float(qtd_unidade or 0)
-
-    if quantidade <= 0:
-        return 0.0
-
-    if medida_norm in {
-        "unidade", "unidades", "und", "un", "unid"
-    }:
-        if "ovo" in nome:
-            peso = quantidade * 50.0
-            print(f"   🥚 Conversão: {quantidade:g} ovo(s) = {peso:.1f}g")
-            return peso
-
-        if "banana" in nome:
-            peso = quantidade * 80.0
-            print(f"   🍌 Conversão: {quantidade:g} banana(s) = {peso:.1f}g")
-            return peso
-
-    # Whey: somente como fallback.
-    if medida_norm in {
-        "scoop", "scoops", "dosador", "dosadores",
-        "medida", "medidas"
-    } and "whey" in nome:
-        return quantidade * 30.0
-
-    # Leite líquido
-    if medida_norm in {"ml", "mililitro", "mililitros"}:
-        if "leite" in nome:
-            return quantidade * (208.0 / 240.0)
-
-    # Quilogramas e litros
-    if medida_norm in {"kg", "quilo", "quilos", "quilograma"}:
-        return quantidade * 1000.0
-
-    if medida_norm in {"l", "litro", "litros"}:
-        return quantidade * 1000.0
-
-    # Medidas caseiras da POF/IBGE
+def _buscar_medida_pof(palavras: list, termo_medida: str) -> tuple:
     conn = sqlite3.connect(DB_PATH)
 
     try:
         cursor = conn.cursor()
-
-        palavras = [
-            p for p in nome.split()
-            if p not in {"de", "da", "do", "com", "sem", "e"}
-        ]
-
-        medida_busca = medida_norm.rstrip("s")
-
-        if not palavras:
-            return 0.0
-
         cursor.execute("""
             SELECT gramas, alimento, medida
             FROM medidas_caseiras
             WHERE LOWER(medida) LIKE ?
               AND alimento NOT LIKE '%DOCE%'
             ORDER BY LENGTH(alimento) ASC
-        """, (f"%{medida_busca}%",))
+        """, (f"%{termo_medida}%",))
 
         resultados = cursor.fetchall()
-
         candidatos = []
 
         for gramas, alimento_pof, medida_pof in resultados:
@@ -143,29 +81,127 @@ def converter_medida_caseira_para_gramas(
                 ))
 
         if not candidatos:
-            return 0.0
+            return None
 
         candidatos.sort(
             key=lambda item: (-item[0], len(item[2]))
         )
 
-        _, peso_unitario, alimento_pof, medida_pof = candidatos[0]
-
-        peso_total = float(peso_unitario) * quantidade
-
-        print(
-            f"   🥄 POF: {quantidade:g}x {medida_pof} "
-            f"de {alimento_pof} = {peso_total:.1f}g"
-        )
-
-        return peso_total
+        return candidatos[0]
 
     except sqlite3.Error as erro:
         print(f"   ❌ Erro ao consultar medidas POF: {erro}")
-        return 0.0
+        return None
 
     finally:
         conn.close()
+
+
+def converter_medida_caseira_para_gramas(
+    nome_alimento: str,
+    medida: str,
+    qtd_unidade: float
+) -> float:
+
+    nome = normalizar_nome(nome_alimento)
+    medida_norm = normalizar_nome(medida)
+
+    quantidade = float(qtd_unidade or 0)
+
+    if quantidade <= 0:
+        return 0.0
+
+    # Fatias de pão de forma
+    if medida_norm in {"fatia", "fatias"} and "pao" in nome:
+        peso = quantidade * 25.0
+        print(f"   🍞 Conversão: {quantidade:g} fatia(s) de pão = {peso:.1f}g")
+        return peso
+
+    # Unidades individuais conhecidas
+    if medida_norm in {
+        "unidade", "unidades", "und", "un", "unid"
+    }:
+        if "ovo" in nome:
+            peso = quantidade * 50.0
+            print(f"   🥚 Conversão: {quantidade:g} ovo(s) = {peso:.1f}g")
+            return peso
+
+        if "banana" in nome:
+            peso = quantidade * 80.0
+            print(f"   🍌 Conversão: {quantidade:g} banana(s) = {peso:.1f}g")
+            return peso
+
+        if "pao" in nome and ("forma" in nome or "integral" in nome):
+            peso = quantidade * 25.0
+            print(f"   🍞 Conversão: {quantidade:g} fatia(s) de pão = {peso:.1f}g")
+            return peso
+
+    # Whey: somente como fallback.
+    if medida_norm in {
+        "scoop", "scoops", "dosador", "dosadores",
+        "medida", "medidas"
+    } and "whey" in nome:
+        return quantidade * 30.0
+
+    # Café com leite em xícara
+    if "cafe com leite" in nome and "xicara" in medida_norm:
+        peso = quantidade * 150.0
+        print(f"   ☕ Conversão: {quantidade:g} xícara(s) de café com leite = {peso:.1f}g")
+        return peso
+
+    # Leite líquido
+    if medida_norm in {"ml", "mililitro", "mililitros"}:
+        if "leite" in nome:
+            return quantidade * (208.0 / 240.0)
+
+    # Quilogramas e litros
+    if medida_norm in {"kg", "quilo", "quilos", "quilograma"}:
+        return quantidade * 1000.0
+
+    if medida_norm in {"l", "litro", "litros"}:
+        return quantidade * 1000.0
+
+    # Medidas caseiras da POF/IBGE
+    palavras = [
+        p for p in nome.split()
+        if p not in {"de", "da", "do", "com", "sem", "e"}
+    ]
+
+    if not palavras:
+        return 0.0
+
+    medida_busca = medida_norm.rstrip("s")
+    melhor = _buscar_medida_pof(palavras, medida_busca)
+    fator_tamanho = 1.0
+
+    # Fallback para modificadores de tamanho (ex.: "concha pequena" -> "concha")
+    if not melhor:
+        tokens_medida = medida_busca.split()
+        if "pequena" in tokens_medida or "pequeno" in tokens_medida:
+            fator_tamanho = 0.7
+        elif "grande" in tokens_medida:
+            fator_tamanho = 1.3
+
+        medida_base = " ".join(
+            t for t in tokens_medida
+            if t not in {"pequena", "pequeno", "media", "medio", "grande", "rasa", "cheia"}
+        ).strip()
+
+        if medida_base and medida_base != medida_busca:
+            melhor = _buscar_medida_pof(palavras, medida_base)
+
+    if not melhor:
+        return 0.0
+
+    _, peso_unitario, alimento_pof, medida_pof = melhor
+    peso_total = float(peso_unitario) * quantidade * fator_tamanho
+
+    print(
+        f"   🥄 POF: {quantidade:g}x {medida_pof} "
+        f"de {alimento_pof} (fator {fator_tamanho:g}) = {peso_total:.1f}g"
+    )
+
+    return peso_total
 
 
 # =========================
@@ -175,8 +211,16 @@ def converter_medida_caseira_para_gramas(
 PADROES_ALIMENTOS = {
     "arroz": "Arroz, tipo 1, cozido",
     "arroz branco": "Arroz, tipo 1, cozido",
+    "arroz branco cozido": "Arroz, tipo 1, cozido",
     "arroz integral": "Arroz, integral, cozido",
+    "feijao": "Feijão, carioca, cozido",
     "feijao carioca": "Feijão, carioca, cozido",
+    "feijao cozido": "Feijão, carioca, cozido",
+    "azeite": "Azeite, de oliva, extra virgem",
+    "azeite extravirgem": "Azeite, de oliva, extra virgem",
+    "azeite extra virgem": "Azeite, de oliva, extra virgem",
+    "azeite de oliva": "Azeite, de oliva, extra virgem",
+    "azeite de oliva cru": "Azeite, de oliva, extra virgem",
 }
 
 
@@ -220,7 +264,7 @@ def buscar_candidatos_taco(nome_alimento: str) -> list:
         return exatos
 
     palavras = set(termo.split())
-    palavras -= {"de", "da", "do", "com", "sem", "e", "em"}
+    palavras -= {"de", "da", "do", "com", "sem", "e", "em", "no", "na", "ao", "a"}
 
     # Banana
     if "banana" in palavras:
@@ -254,7 +298,7 @@ def buscar_candidatos_taco(nome_alimento: str) -> list:
 
         return candidatos
 
-    # Leite
+    # Leite (sem achocolatado/condensado)
     if "leite" in palavras:
         tipo = palavras & {
             "integral", "desnatado", "semidesnatado"
@@ -274,7 +318,7 @@ def buscar_candidatos_taco(nome_alimento: str) -> list:
 
             if tokens & {
                 "po", "condensado", "fermentado",
-                "evaporado"
+                "evaporado", "achocolatado"
             }:
                 continue
 
@@ -289,8 +333,7 @@ def buscar_candidatos_taco(nome_alimento: str) -> list:
     ignorar = {
         "cubos", "cubo", "picado", "picada",
         "fatiado", "fatiada", "cortado", "cortada",
-        "no", "na", "ao", "a", "file",
-        "branco", "branca", "polpa"
+        "file", "branco", "branca", "polpa", "vapor"
     }
 
     palavras_busca = palavras - ignorar
@@ -303,6 +346,17 @@ def buscar_candidatos_taco(nome_alimento: str) -> list:
 
         if palavras_busca.issubset(tokens):
             resultados.append(item)
+
+    # Fallback: se não encontrou com o modo de preparo (ex.: "assada"), tenta sem o preparo
+    if not resultados:
+        preparos = {"assado", "assada", "grelhado", "grelhada", "refogado", "refogada", "frito", "frita"}
+        palavras_sem_preparo = palavras_busca - preparos
+        if palavras_sem_preparo and palavras_sem_preparo != palavras_busca:
+            for item in alimentos:
+                nome = normalizar_nome(item[0])
+                tokens = set(nome.split())
+                if palavras_sem_preparo.issubset(tokens) and "cru" not in tokens and "crua" not in tokens:
+                    resultados.append(item)
 
     return resultados
 
@@ -449,6 +503,30 @@ def consultar_tabela_nutricional(
 
         return resultado
 
+    # CAFÉ COM LEITE: ESTIMATIVA PROPORCIONAL (50% LEITE INTEGRAL + 50% CAFÉ INFUSÃO)
+    if "cafe com leite" in termo:
+        cafe_leite_ref = (
+            "Café com leite (estimativa 1:1 leite integral e café)",
+            37.0, 1.5, 4.3, 1.5
+        )
+        return resposta(
+            "estimativa",
+            "composicao_padrao",
+            cafe_leite_ref,
+            justificativa="Estimativa baseada em partes iguais de café infusão e leite integral."
+        )
+
+    # AZEITE: REFERÊNCIA PADRÃO TACO
+    if "azeite" in termo:
+        candidatos_azeite = buscar_candidatos_taco("Azeite, de oliva, extra virgem")
+        if candidatos_azeite:
+            return resposta(
+                "estimativa",
+                "padrao_definido",
+                candidatos_azeite[0],
+                justificativa="Utilizado azeite de oliva extra virgem da TACO como referência."
+            )
+
     # LEITE: REFERÊNCIA TBCA
     if termo in {
         "leite",
@@ -573,6 +651,12 @@ def consultar_tabela_nutricional(
         return resposta("nao_encontrado")
 
     if len(candidatos) > 1:
+        candidatos.sort(key=lambda x: len(x[0]))
+        if "atum" in termo:
+            conserva = next((c for c in candidatos if "conserva" in normalizar_nome(c[0])), None)
+            if conserva:
+                return resposta("estimativa", "correspondencia_aproximada", conserva)
+
         return resposta(
             "ambiguo",
             opcoes=[item[0] for item in candidatos]
@@ -619,14 +703,12 @@ def calcular_saldo_macros(
         )
 
         medida = (
-            _obter_campo(alimento, "medida_caseira")
-            or _obter_campo(alimento, "unidade_medida")
+            _obter_campo(alimento, "unidade_medida")
+            or _obter_campo(alimento, "medida_caseira")
         )
 
         produto_resolvido = None
 
-        # Busca whey sempre que a marca estiver disponível.
-        # O modelo pode ser identificado pelo catálogo.
         if "whey" in normalizar_nome(nome) and marca:
             produto_resolvido = obter_ou_buscar_produto(
                 marca,
@@ -634,7 +716,6 @@ def calcular_saldo_macros(
                 sabor
             )
 
-        # Conversão de quantidade
         if quantidade_g <= 0 and medida:
 
             medida_normalizada = normalizar_nome(medida)

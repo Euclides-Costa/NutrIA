@@ -1,5 +1,5 @@
-
 import json
+import re
 
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field
@@ -42,15 +42,15 @@ class AlimentoIngerido(BaseModel):
         description=(
             "Unidade original informada pelo usuário. "
             "Exemplos: g, kg, ml, l, unidade, scoop, colher de sopa, "
-            "colher de chá, xícara, fatia ou porção."
+            "colher de chá, xícara, fatia, concha pequena ou porção."
         )
     )
 
     medida_caseira: Optional[str] = Field(
         default=None,
         description=(
-            "Medida caseira que pode ser utilizada para conversão "
-            "posterior. Exemplos: unidade, colher de sopa, xícara, fatia."
+            "Medida caseira completa que pode ser utilizada para conversão "
+            "posterior. Exemplos: unidade, colher de sopa, xícara, fatia, concha pequena."
         )
     )
 
@@ -94,6 +94,11 @@ class DadosExtraidos(BaseModel):
         description="Alimento da refeição atual que o usuário deseja retirar."
     )
 
+    alimento_substituto: Optional[str] = Field(
+        default=None,
+        description="Alimento que o usuário deseja colocar no lugar, se informado."
+    )
+
     motivo_substituicao: Optional[str] = Field(
         default=None,
         description="Motivo: alergia, intolerância, preferência, indisponibilidade ou outro."
@@ -114,14 +119,9 @@ class DadosExtraidos(BaseModel):
 
 llm = ChatGroq(
     model="openai/gpt-oss-20b",
-    temperature=0
-)
-
-# Utiliza JSON Mode em vez de tool calling para gerar
-# a saída estruturada esperada pelo Pydantic.
-llm_estruturado = llm.with_structured_output(
-    DadosExtraidos,
-    method="json_mode"
+    temperature=0,
+    max_tokens=4096,
+    reasoning_effort="low"
 )
 
 
@@ -147,8 +147,8 @@ CONTEXTO DA REFEIÇÃO ATUAL:
 CLASSIFICAÇÃO DE INTENÇÕES:
 
 1. conversa:
-- Cumprimentos, saudações, despedidas e conversas informais.
-- Exemplos: "oi", "olá", "bom dia", "tudo bem?".
+- Cumprimentos, saudações, despedidas, confirmações e conversas informais.
+- Exemplos: "oi", "olá", "bom dia", "tudo bem?", "fechou, vou seguir essa opção".
 
 2. registro_consumo:
 - O usuário relata alimentos que consumiu e que ainda não foram registrados.
@@ -169,6 +169,7 @@ CLASSIFICAÇÃO DE INTENÇÕES:
   aversão a um alimento presente na refeição atual.
 - Exemplo: "Sou alérgico a brócolis".
 - Exemplo: "Não gosto dessa batata-doce".
+- Exemplo: "E se eu trocar o frango por atum?".
 
 
 REGRAS GERAIS:
@@ -210,6 +211,11 @@ Nesses casos:
 - Se o usuário informar o volume final, não o utilize como quantidade
   de cada ingrediente.
 - Preserve o contexto da preparação quando ele for importante.
+- EXCEÇÃO OBRIGATÓRIA PARA CAFÉ COM LEITE: "café com leite" servido em
+  xícara ou copo (ex.: "uma xícara de café com leite") deve ser mantido
+  como UM ÚNICO alimento com nome "café com leite", preservando a quantidade
+  e a medida (ex.: quantidade_unidade = 1, unidade_medida = "xícara",
+  medida_caseira = "xícara"). Nunca separe "café com leite" em "café" e "leite".
 
 Exemplo:
 
@@ -265,12 +271,29 @@ REGRAS PARA QUANTIDADES E UNIDADES:
   unidade_medida = "scoop".
   medida_caseira = "scoop".
 
+- Para 2 fatias de pão integral:
+  quantidade_gramas = 0.
+  quantidade_unidade = 2.
+  unidade_medida = "fatia".
+  medida_caseira = "fatia".
+
+- Para 1 xícara de café com leite:
+  quantidade_gramas = 0.
+  quantidade_unidade = 1.
+  unidade_medida = "xícara".
+  medida_caseira = "xícara".
+
 - Para 2 colheres de sopa:
   quantidade_unidade = 2.
   unidade_medida = "colher de sopa".
   medida_caseira = "colher de sopa".
 
-- Preserve a unidade original informada pelo usuário.
+- Para 1 concha pequena:
+  quantidade_unidade = 1.
+  unidade_medida = "concha pequena".
+  medida_caseira = "concha pequena".
+
+- Preserve a unidade completa informada pelo usuário em ambos os campos.
 
 6. Quantidade ausente:
 - Se o usuário não informar quantidade, utilize:
@@ -308,13 +331,15 @@ REGRAS PARA A PRÓXIMA REFEIÇÃO:
 REGRAS PARA SUBSTITUIÇÃO:
 
 - Identifique o alimento que o usuário deseja retirar.
-- Utilize o contexto da refeição atual para identificar o alimento.
+- Se o usuário indicar qual alimento quer colocar no lugar (ex.: "trocar frango por atum"),
+  preencha alimento_substituto com esse alimento (ex.: "atum"). Caso contrário, utilize null.
+- Utilize o contexto da refeição atual para identificar o alimento retirado.
 - Se houver mais de um alimento possível e não for possível determinar
   o alvo, utilize null.
 - Preencha motivo_substituicao com alergia, intolerância, preferência,
   indisponibilidade ou outro motivo informado.
 - Não invente o motivo quando ele não for informado.
-- Se a intenção não for substituição, utilize null nos dois campos.
+- Se a intenção não for substituição, utilize null nos três campos.
 
 
 EXEMPLOS DE INTERPRETAÇÃO:
@@ -367,6 +392,19 @@ Não adicionar o shake como alimento separado.
 Exemplo 4:
 
 Mensagem:
+"Tomei uma xícara de café com leite e comi 2 fatias de pão integral."
+
+Resultado:
+- intencao: registro_consumo
+- registrar_consumo: true
+- alimentos:
+  - café com leite: quantidade_unidade = 1, unidade_medida = "xícara", medida_caseira = "xícara"
+  - pão integral: quantidade_unidade = 2, unidade_medida = "fatia", medida_caseira = "fatia"
+
+
+Exemplo 5:
+
+Mensagem:
 "Comi arroz, feijão e frango."
 
 Resultado:
@@ -376,7 +414,7 @@ Resultado:
 - Como nenhuma quantidade foi informada, utilizar quantidade zero.
 
 
-Exemplo 5:
+Exemplo 6:
 
 Mensagem:
 "Sou alérgico a brócolis."
@@ -387,12 +425,13 @@ Almoço com arroz, feijão, frango e brócolis.
 Resultado:
 - intencao: substituicao_alimento
 - alimento_a_substituir: brócolis
+- alimento_substituto: null
 - motivo_substituicao: alergia
 - registrar_consumo: false
 - alimentos_consumidos: []
 
 
-Exemplo 6:
+Exemplo 7:
 
 Mensagem:
 "Oi, tudo bem?"
@@ -429,12 +468,31 @@ Regras:
 
 FORMATO DE SAÍDA:
 
-Retorne exclusivamente um objeto JSON válido, sem Markdown,
-sem cercas de código e sem qualquer texto antes ou depois do JSON.
+Retorne exclusivamente um objeto JSON preenchido (NÃO retorne o schema com "$defs" ou "properties").
+Sem Markdown, sem cercas de código e sem texto antes ou depois.
 
-O JSON deve seguir exatamente o esquema abaixo:
-
-{formato_saida}
+Preencha exatamente esta estrutura:
+{{
+  "intencao": "conversa | registro_consumo | sugestao_refeicao | duvida_nutricional | substituicao_alimento",
+  "registrar_consumo": false,
+  "alimentos_consumidos": [
+    {{
+      "nome": "nome do alimento",
+      "quantidade_gramas": 0.0,
+      "quantidade_unidade": 0.0,
+      "unidade_medida": null,
+      "medida_caseira": null,
+      "marca": null,
+      "modelo": null,
+      "sabor": null
+    }}
+  ],
+  "intensidade_treino": "nenhum",
+  "proxima_refeicao_alvo": null,
+  "alimento_a_substituir": null,
+  "alimento_substituto": null,
+  "motivo_substituicao": null
+}}
 
 Respeite os nomes dos campos, os tipos de dados e os valores permitidos.
 Quando um campo opcional não tiver informação, utilize null.
@@ -463,7 +521,7 @@ Mensagem do usuário:
 # CADEIA DE EXTRAÇÃO
 # =========================
 
-cadeia_extracao = prompt_extracao | llm_estruturado
+cadeia_extracao = prompt_extracao | llm
 
 
 # =========================
@@ -484,22 +542,27 @@ def extrair_informacoes(
             "Nenhuma refeição anterior está armazenada nesta conversa."
         )
 
-    formato_saida = json.dumps(
-        DadosExtraidos.model_json_schema(),
-        ensure_ascii=False,
-        indent=2
-    )
-
-    resultado = cadeia_extracao.invoke({
+    resposta = cadeia_extracao.invoke({
         "mensagem_usuario": mensagem,
-        "contexto_refeicao": contexto_refeicao,
-        "formato_saida": formato_saida
+        "contexto_refeicao": contexto_refeicao
     })
 
-    if isinstance(resultado, dict):
-        resultado = DadosExtraidos(**resultado)
+    conteudo = resposta.content
 
-    return resultado
+    if isinstance(conteudo, list):
+        partes = [
+            bloco.get("text", "") if isinstance(bloco, dict) else str(bloco)
+            for bloco in conteudo
+        ]
+        conteudo = "\n".join(partes)
+
+    match = re.search(r"\{[\s\S]*\}", str(conteudo))
+
+    if not match:
+        raise ValueError(f"JSON não encontrado na resposta do extrator: {conteudo}")
+
+    dados_dict = json.loads(match.group(0))
+    return DadosExtraidos.model_validate(dados_dict)
 
 
 extrair_informacoes_relato = extrair_informacoes

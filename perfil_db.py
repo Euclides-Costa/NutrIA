@@ -1,13 +1,18 @@
-# perfil_db.py
+import os
 import sqlite3
 import json
 from datetime import datetime
 
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DB_PATH = os.path.join(BASE_DIR, "nutria.db")
+
+
 def init_db():
     """Cria as tabelas de usuários e do diário alimentar se não existirem."""
-    conn = sqlite3.connect('nutria.db')
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
-    
+
     # Tabela de Perfil
     c.execute('''
         CREATE TABLE IF NOT EXISTS usuarios (
@@ -21,7 +26,7 @@ def init_db():
             metas_json TEXT
         )
     ''')
-    
+
     # Nova Tabela: Memória Diária de Refeições
     c.execute('''
         CREATE TABLE IF NOT EXISTS diario_alimentar (
@@ -37,9 +42,10 @@ def init_db():
             FOREIGN KEY(user_id) REFERENCES usuarios(id)
         )
     ''')
-    
+
     conn.commit()
     conn.close()
+
 
 def calcular_metas_iniciais(peso: float, objetivo: str) -> dict:
     """Calcula uma meta diária simplificada com base no peso e objetivo."""
@@ -61,47 +67,65 @@ def calcular_metas_iniciais(peso: float, objetivo: str) -> dict:
         "gorduras_g": round(gordura)
     }
 
+
 def criar_perfil(nome: str, idade: int, peso: float, altura: float, objetivo: str, restricoes: list):
     """Salva o novo usuário no banco de dados."""
     metas = calcular_metas_iniciais(peso, objetivo)
-    
-    conn = sqlite3.connect('nutria.db')
+
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     c.execute('''
         INSERT INTO usuarios (nome, idade, peso, altura, objetivo, restricoes, metas_json)
         VALUES (?, ?, ?, ?, ?, ?, ?)
     ''', (nome, idade, peso, altura, objetivo, json.dumps(restricoes), json.dumps(metas)))
-    
+
     user_id = c.lastrowid
     conn.commit()
     conn.close()
     return user_id
 
+
 def registrar_consumo_hoje(user_id: int, alimento: str, quantidade_g: float, macros: dict):
     """Salva um alimento consumido na memória do dia atual."""
     hoje = datetime.now().strftime("%Y-%m-%d")
-    conn = sqlite3.connect('nutria.db')
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     c.execute('''
         INSERT INTO diario_alimentar (user_id, data_registro, alimento, quantidade_g, calorias, proteinas_g, carboidratos_g, gorduras_g)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     ''', (
-        user_id, 
-        hoje, 
-        alimento, 
-        quantidade_g, 
-        macros["kcal"], 
-        macros["prot"], 
-        macros["carb"], 
+        user_id,
+        hoje,
+        alimento,
+        quantidade_g,
+        macros["kcal"],
+        macros["prot"],
+        macros["carb"],
         macros["gord"]
     ))
     conn.commit()
     conn.close()
 
+
+def limpar_consumo_hoje(user_id: int):
+    """Remove todos os registros alimentares do usuário na data de hoje."""
+    hoje = datetime.now().strftime("%Y-%m-%d")
+    conn = sqlite3.connect(DB_PATH)
+    try:
+        c = conn.cursor()
+        c.execute('''
+            DELETE FROM diario_alimentar
+            WHERE user_id = ? AND data_registro = ?
+        ''', (user_id, hoje))
+        conn.commit()
+    finally:
+        conn.close()
+
+
 def obter_consumo_hoje(user_id: int) -> dict:
     """Soma todos os macronutrientes consumidos pelo usuário na data de hoje."""
     hoje = datetime.now().strftime("%Y-%m-%d")
-    conn = sqlite3.connect('nutria.db')
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     c.execute('''
         SELECT 
@@ -126,7 +150,7 @@ def obter_consumo_hoje(user_id: int) -> dict:
 def obter_perfil_usuario(user_id: int):
     """Busca o perfil completo e o histórico alimentar de hoje."""
 
-    conn = sqlite3.connect('nutria.db')
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
 
     c.execute('''

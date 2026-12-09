@@ -1,267 +1,922 @@
-<!-- templates/index.html -->
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>NutrIA - Assistente Esportivo</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script src="https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.6/dist/purify.min.js"></script>
-
+    <title>NutrIA — Inteligência em Nutrição Esportiva</title>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <style>
-        /* Formatação geral das respostas do NutrIA */
-        .mensagem-bot {
-            line-height: 1.6;
-            overflow-wrap: break-word;
+        :root {
+            --bg-app: #f1f5f9;
+            --bg-surface: #ffffff;
+            --bg-subtle: #f8fafc;
+            --brand-primary: #0f4c81;
+            --brand-accent: #1d4ed8;
+            --brand-light: #eff6ff;
+            --text-main: #0f172a;
+            --text-muted: #475569;
+            --text-light: #64748b;
+            --border-color: #e2e8f0;
+            --border-strong: #cbd5e1;
+            --success: #059669;
+            --danger: #dc2626;
+            --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
+            --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.06);
         }
 
-        .mensagem-bot h2 {
-            font-size: 1.15rem;
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+        }
+
+        body {
+            background-color: var(--bg-app);
+            color: var(--text-main);
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        /* Cabeçalho */
+        header {
+            background-color: var(--bg-surface);
+            border-bottom: 1px solid var(--border-color);
+            padding: 12px 28px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            box-shadow: var(--shadow-sm);
+            z-index: 10;
+        }
+
+        .logo-area {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+        }
+
+        .logo-badge {
+            background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
+            color: #ffffff;
             font-weight: 700;
-            margin: 0.5rem 0;
-        }
-
-        .mensagem-bot h3 {
+            padding: 8px 13px;
+            border-radius: 10px;
             font-size: 1rem;
+            letter-spacing: -0.02em;
+            box-shadow: 0 2px 6px rgba(30, 58, 138, 0.25);
+        }
+
+        .logo-texto h1 {
+            font-size: 1.08rem;
             font-weight: 700;
-            margin: 0.75rem 0 0.4rem;
+            color: var(--text-main);
+            letter-spacing: -0.01em;
         }
 
-        .mensagem-bot p {
-            margin: 0.5rem 0;
+        .logo-texto p {
+            font-size: 0.78rem;
+            color: var(--text-light);
+            margin-top: 1px;
         }
 
-        .mensagem-bot ul,
-        .mensagem-bot ol {
-            padding-left: 1.5rem;
-            margin: 0.5rem 0;
+        .header-acoes {
+            display: flex;
+            align-items: center;
+            gap: 10px;
         }
 
-        .mensagem-bot ul {
-            list-style-type: disc;
+        .status-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            background-color: #ecfdf5;
+            color: #065f46;
+            border: 1px solid #a7f3d0;
+            padding: 5px 11px;
+            border-radius: 999px;
+            font-size: 0.76rem;
+            font-weight: 600;
         }
 
-        .mensagem-bot ol {
-            list-style-type: decimal;
+        .status-dot {
+            width: 7px;
+            height: 7px;
+            background-color: #10b981;
+            border-radius: 50%;
         }
 
-        .mensagem-bot strong {
+        .btn-reset {
+            background-color: #ffffff;
+            color: var(--danger);
+            border: 1px solid #fecaca;
+            padding: 7px 14px;
+            border-radius: 8px;
+            font-size: 0.82rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+
+        .btn-reset:hover {
+            background-color: #fef2f2;
+            border-color: #fca5a5;
+        }
+
+        /* Layout Principal */
+        .container-principal {
+            display: flex;
+            flex: 1;
+            max-width: 1280px;
+            width: 100%;
+            margin: 0 auto;
+            padding: 18px 24px;
+            gap: 20px;
+            overflow: hidden;
+        }
+
+        /* Barra Lateral (Painel do Atleta) */
+        .sidebar-painel {
+            width: 290px;
+            flex-shrink: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+            overflow-y: auto;
+        }
+
+        .card-painel {
+            background-color: var(--bg-surface);
+            border: 1px solid var(--border-color);
+            border-radius: 14px;
+            padding: 16px 18px;
+            box-shadow: var(--shadow-sm);
+        }
+
+        .card-titulo {
+            font-size: 0.75rem;
             font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: var(--text-light);
+            margin-bottom: 12px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
         }
 
-        /* Tabelas nutricionais */
-        .tabela-container {
+        .perfil-header {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 14px;
+        }
+
+        .avatar-circle {
+            width: 40px;
+            height: 40px;
+            border-radius: 10px;
+            background-color: var(--brand-light);
+            color: var(--brand-accent);
+            font-weight: 700;
+            font-size: 1rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border: 1px solid #bfdbfe;
+        }
+
+        .perfil-info h2 {
+            font-size: 0.96rem;
+            font-weight: 700;
+            color: var(--text-main);
+        }
+
+        .perfil-info span {
+            font-size: 0.78rem;
+            color: var(--text-light);
+            text-transform: capitalize;
+        }
+
+        .perfil-metricas {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 8px;
+            padding-top: 12px;
+            border-top: 1px solid var(--border-color);
+            text-align: center;
+        }
+
+        .metrica-box strong {
+            display: block;
+            font-size: 0.88rem;
+            color: var(--text-main);
+        }
+
+        .metrica-box small {
+            font-size: 0.72rem;
+            color: var(--text-light);
+        }
+
+        /* Barras de Progresso de Macros */
+        .macro-item {
+            margin-bottom: 13px;
+        }
+
+        .macro-item:last-child {
+            margin-bottom: 0;
+        }
+
+        .macro-topo {
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.8rem;
+            margin-bottom: 5px;
+        }
+
+        .macro-nome {
+            font-weight: 600;
+            color: var(--text-main);
+        }
+
+        .macro-valores {
+            color: var(--text-muted);
+            font-variant-numeric: tabular-nums;
+            font-size: 0.76rem;
+        }
+
+        .barra-fundo {
+            width: 100%;
+            height: 7px;
+            background-color: #e2e8f0;
+            border-radius: 999px;
+            overflow: hidden;
+        }
+
+        .barra-preenchimento {
+            height: 100%;
+            border-radius: 999px;
+            transition: width 0.35s ease;
+        }
+
+        .cor-kcal { background-color: #1e3a8a; }
+        .cor-prot { background-color: #059669; }
+        .cor-carb { background-color: #d97706; }
+        .cor-gord { background-color: #7c3aed; }
+
+        /* Área do Chat */
+        .chat-area {
+            flex: 1;
+            background-color: var(--bg-surface);
+            border: 1px solid var(--border-color);
+            border-radius: 14px;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            box-shadow: var(--shadow-md);
+        }
+
+        .mensagens-lista {
+            flex: 1;
+            padding: 24px 28px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 18px;
+            background-color: #fafbfc;
+        }
+
+        .mensagem {
+            max-width: 86%;
+            padding: 16px 20px;
+            border-radius: 14px;
+            line-height: 1.6;
+            font-size: 0.92rem;
+            word-wrap: break-word;
+        }
+
+        .mensagem.assistente {
+            align-self: flex-start;
+            background-color: #ffffff;
+            color: var(--text-main);
+            border: 1px solid var(--border-color);
+            border-bottom-left-radius: 4px;
+            box-shadow: var(--shadow-sm);
+        }
+
+        .mensagem.usuario {
+            align-self: flex-end;
+            background: linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 100%);
+            color: #ffffff;
+            border-bottom-right-radius: 4px;
+            box-shadow: 0 2px 6px rgba(29, 78, 216, 0.2);
+        }
+
+        /* Tipografia Markdown dentro das respostas */
+        .mensagem h2 {
+            font-size: 1.08rem;
+            font-weight: 700;
+            color: #0f172a;
+            margin-bottom: 8px;
+            padding-bottom: 6px;
+            border-bottom: 1px solid var(--border-color);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .mensagem h3 {
+            font-size: 0.95rem;
+            font-weight: 700;
+            color: #1e293b;
+            margin-top: 14px;
+            margin-bottom: 8px;
+        }
+
+        .mensagem p {
+            margin-bottom: 10px;
+            color: inherit;
+        }
+
+        .mensagem.assistente p {
+            color: #334155;
+        }
+
+        .mensagem p:last-child {
+            margin-bottom: 0;
+        }
+
+        .mensagem ul, .mensagem ol {
+            margin: 6px 0 12px 20px;
+            color: #334155;
+        }
+
+        .mensagem li {
+            margin-bottom: 4px;
+        }
+
+        .mensagem hr {
+            border: none;
+            border-top: 1px solid var(--border-color);
+            margin: 14px 0;
+        }
+
+        .mensagem a {
+            color: var(--brand-accent);
+            text-decoration: none;
+            font-weight: 500;
+        }
+
+        .mensagem a:hover {
+            text-decoration: underline;
+        }
+
+        /* ==========================================
+           TABELAS FORMAIS (RESUMO & FICHA TÉCNICA)
+           ========================================== */
+        .tabela-wrapper {
             width: 100%;
             overflow-x: auto;
-            margin: 0.75rem 0;
-            border: 1px solid #bfdbfe;
-            border-radius: 0.6rem;
+            margin: 14px 0;
+            border: 1px solid var(--border-strong);
+            border-radius: 8px;
+            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+            background-color: #ffffff;
         }
 
-        .mensagem-bot table {
+        .mensagem table {
             width: 100%;
-            min-width: 550px;
             border-collapse: collapse;
-            font-size: 0.8rem;
+            font-size: 0.84rem;
+            color: #0f172a;
+            font-variant-numeric: tabular-nums;
         }
 
-        .mensagem-bot th,
-        .mensagem-bot td {
-            padding: 0.65rem 0.75rem;
-            border: 1px solid #dbeafe;
-            text-align: left;
+        .mensagem thead th {
+            background-color: #0f172a;
+            color: #f8fafc;
+            padding: 10px 14px;
+            font-weight: 600;
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            border-bottom: 1px solid #0f172a;
             white-space: nowrap;
         }
 
-        .mensagem-bot th {
-            background: #dbeafe;
-            color: #1e3a8a;
+        .mensagem thead th:first-child {
+            text-align: left;
+        }
+
+        .mensagem tbody td {
+            padding: 10px 14px;
+            border-bottom: 1px solid #e2e8f0;
+            vertical-align: middle;
+            color: #1e293b;
+        }
+
+        .mensagem tbody td:first-child {
+            font-weight: 500;
+            color: #0f172a;
+        }
+
+        .mensagem tbody tr:nth-child(even) td {
+            background-color: #f8fafc;
+        }
+
+        .mensagem tbody tr:hover td {
+            background-color: #f1f5f9;
+        }
+
+        .mensagem tbody tr:last-child td {
+            border-bottom: none;
+        }
+
+        /* Destaque exclusivo para a linha de Total da Refeição */
+        .mensagem table.tabela-ficha-tecnica tbody tr:last-child td {
+            background-color: #f1f5f9;
+            border-top: 2px solid #64748b;
+            color: #0f172a;
             font-weight: 700;
+            padding-top: 11px;
+            padding-bottom: 11px;
         }
 
-        .mensagem-bot tr:nth-child(even) {
-            background: #f8fafc;
+        /* Atalhos e Input */
+        .atalhos-bar {
+            padding: 8px 20px;
+            background-color: #f8fafc;
+            border-top: 1px solid var(--border-color);
+            display: flex;
+            gap: 8px;
+            overflow-x: auto;
         }
 
-        .mensagem-bot tr:hover {
-            background: #eff6ff;
+        .chip-atalho {
+            background-color: #ffffff;
+            border: 1px solid var(--border-strong);
+            color: var(--text-muted);
+            padding: 5px 11px;
+            border-radius: 999px;
+            font-size: 0.76rem;
+            font-weight: 500;
+            cursor: pointer;
+            white-space: nowrap;
+            transition: all 0.15s ease;
+        }
+
+        .chip-atalho:hover {
+            border-color: var(--brand-accent);
+            color: var(--brand-accent);
+            background-color: var(--brand-light);
+        }
+
+        .input-area {
+            border-top: 1px solid var(--border-color);
+            padding: 14px 20px;
+            background-color: #ffffff;
+            display: flex;
+            gap: 12px;
+            align-items: center;
+        }
+
+        .input-area textarea {
+            flex: 1;
+            border: 1px solid var(--border-strong);
+            border-radius: 10px;
+            padding: 11px 14px;
+            font-size: 0.92rem;
+            resize: none;
+            height: 48px;
+            outline: none;
+            transition: border-color 0.15s, box-shadow 0.15s;
+            line-height: 1.4;
+        }
+
+        .input-area textarea:focus {
+            border-color: var(--brand-accent);
+            box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.1);
+        }
+
+        .btn-enviar {
+            background-color: #0f172a;
+            color: #ffffff;
+            border: none;
+            border-radius: 10px;
+            padding: 0 22px;
+            height: 48px;
+            font-weight: 600;
+            font-size: 0.9rem;
+            cursor: pointer;
+            transition: background-color 0.15s;
+        }
+
+        .btn-enviar:hover {
+            background-color: #1e3a8a;
+        }
+
+        .btn-enviar:disabled {
+            background-color: #94a3b8;
+            cursor: not-allowed;
+        }
+
+        .digitando {
+            font-size: 0.8rem;
+            color: var(--text-light);
+            padding: 6px 28px;
+            background-color: #fafbfc;
+            display: none;
+            font-weight: 500;
+        }
+
+        /* Modal de Onboarding */
+        .modal-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(15, 23, 42, 0.6);
+            backdrop-filter: blur(2px);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+        }
+
+        .modal-card {
+            background: #ffffff;
+            width: 100%;
+            max-width: 440px;
+            padding: 26px;
+            border-radius: 16px;
+            box-shadow: 0 20px 35px rgba(0, 0, 0, 0.2);
+        }
+
+        .modal-card h2 {
+            font-size: 1.25rem;
+            margin-bottom: 6px;
+            color: #0f172a;
+        }
+
+        .modal-card p {
+            font-size: 0.86rem;
+            color: var(--text-light);
+            margin-bottom: 18px;
+        }
+
+        .campo-form {
+            margin-bottom: 13px;
+        }
+
+        .campo-form label {
+            display: block;
+            font-size: 0.82rem;
+            font-weight: 600;
+            margin-bottom: 5px;
+            color: #334155;
+        }
+
+        .campo-form input, .campo-form select {
+            width: 100%;
+            padding: 9px 12px;
+            border: 1px solid var(--border-strong);
+            border-radius: 8px;
+            font-size: 0.9rem;
+        }
+
+        .grid-2 {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+        }
+
+        @media (max-width: 900px) {
+            .sidebar-painel {
+                display: none;
+            }
+            .container-principal {
+                padding: 10px;
+            }
         }
     </style>
-
 </head>
-<body class="bg-gray-100 h-screen flex items-center justify-center font-sans">
+<body>
 
-    <!-- Container Principal -->
-    <div class="bg-white w-full max-w-2xl rounded-xl shadow-xl overflow-hidden h-[90vh] flex flex-col">
-        
-        <!-- Header -->
-        <div class="bg-blue-600 text-white p-4 flex items-center shadow-md z-10">
-            <div class="w-10 h-10 bg-white rounded-full flex items-center justify-center text-xl mr-3 shadow-inner">🤖</div>
-            <div>
-                <h1 class="font-bold text-lg">NutrIA</h1>
-                <p class="text-xs text-blue-200">Seu nutricionista esportivo de IA</p>
-            </div>
+<header>
+    <div class="logo-area">
+        <div class="logo-badge">NutrIA</div>
+        <div class="logo-texto">
+            <h1>NutrIA — Nutrição Esportiva</h1>
+            <p>Sistema Multiagente com Bases TACO, POF/IBGE e Catálogo Oficial</p>
         </div>
-
-        <!-- Tela de Onboarding (Oculta se já tiver perfil) -->
-        <div id="onboarding-screen" class="flex-1 p-8 overflow-y-auto {% if not precisa_onboarding %}hidden{% endif %}">
-            <h2 class="text-2xl font-bold text-gray-800 mb-6">Vamos criar seu perfil!</h2>
-            <form id="form-perfil" class="space-y-4">
-                <div><label class="text-sm font-semibold text-gray-600">Nome</label><input type="text" id="nome" required class="w-full mt-1 p-2 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"></div>
-                <div class="grid grid-cols-2 gap-4">
-                    <div><label class="text-sm font-semibold text-gray-600">Idade</label><input type="number" id="idade" required class="w-full mt-1 p-2 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"></div>
-                    <div><label class="text-sm font-semibold text-gray-600">Peso (kg)</label><input type="number" step="0.1" id="peso" required class="w-full mt-1 p-2 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"></div>
-                </div>
-                <div class="grid grid-cols-2 gap-4">
-                    <div><label class="text-sm font-semibold text-gray-600">Altura (cm)</label><input type="number" id="altura" required class="w-full mt-1 p-2 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"></div>
-                    <div>
-                        <label class="text-sm font-semibold text-gray-600">Objetivo</label>
-                        <select id="objetivo" class="w-full mt-1 p-2 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
-                            <option value="emagrecer">Emagrecer</option>
-                            <option value="manter">Manter o peso</option>
-                            <option value="ganhar">Ganho de Massa</option>
-                        </select>
-                    </div>
-                </div>
-                <div><label class="text-sm font-semibold text-gray-600">Restrições Alimentares (Opcional)</label><input type="text" id="restricoes" placeholder="Ex: intolerância a lactose, vegano" class="w-full mt-1 p-2 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"></div>
-                <button type="submit" class="w-full bg-blue-600 text-white font-bold py-3 rounded-lg hover:bg-blue-700 transition mt-4">Salvar e Começar</button>
-            </form>
-        </div>
-
-        <!-- Tela de Chat (Oculta se não tiver perfil) -->
-        <div id="chat-screen" class="flex-1 min-h-0 flex flex-col {% if precisa_onboarding %}hidden{% endif %}">
-            
-            <!-- Mensagens -->
-            <div id="chat-box" class="flex-1 min-h-0 p-4 overflow-y-auto space-y-4 bg-gray-50">
-                <div class="flex items-start">
-                    <div class="bg-blue-100 text-blue-900 p-3 rounded-tr-xl rounded-bl-xl rounded-br-xl max-w-[80%] shadow-sm">
-                        Olá{% if perfil %}, <b>{{ perfil.nome }}</b>{% endif %}! Relate seu dia. O que você comeu fora do plano e como foi o treino hoje?
-                    </div>
-                </div>
-            </div>
-
-            <!-- Input Box -->
-            <div class="p-4 bg-white border-t flex items-center">
-                <input type="text" id="mensagem-input" placeholder="Ex: Fiz um treino pesado e comi 200g de carne moída no almoço..." class="flex-1 p-3 border rounded-l-lg outline-none focus:ring-2 focus:ring-blue-500">
-                <button id="btn-enviar" class="bg-blue-600 hover:bg-blue-700 text-white px-6 py-3 rounded-r-lg font-bold transition">Enviar</button>
-            </div>
-        </div>
-
     </div>
+    <div class="header-acoes">
+        <span class="status-pill"><span class="status-dot"></span>TACO & POF Ativos</span>
+        <button class="btn-reset" onclick="resetarDia()">Zerar dia</button>
+    </div>
+</header>
 
-    <!-- Javascript Front-End -->
-    <script>
-        const chatBox = document.getElementById('chat-box');
-        const inputMsg = document.getElementById('mensagem-input');
-        const btnEnviar = document.getElementById('btn-enviar');
+{% if precisa_onboarding %}
+<div class="modal-overlay" id="modal-onboarding">
+    <div class="modal-card">
+        <h2>Configuração Inicial — NutrIA</h2>
+        <p>Informe seus dados antropométricos para cálculo das metas diárias.</p>
+        <form onsubmit="salvarOnboarding(event)">
+            <div class="campo-form">
+                <label>Nome</label>
+                <input type="text" id="ob-nome" required placeholder="Seu nome">
+            </div>
+            <div class="grid-2">
+                <div class="campo-form">
+                    <label>Idade (anos)</label>
+                    <input type="number" id="ob-idade" required min="12" max="100">
+                </div>
+                <div class="campo-form">
+                    <label>Peso (kg)</label>
+                    <input type="number" step="0.1" id="ob-peso" required min="30" max="250">
+                </div>
+            </div>
+            <div class="grid-2">
+                <div class="campo-form">
+                    <label>Altura (cm)</label>
+                    <input type="number" step="0.1" id="ob-altura" required min="120" max="230">
+                </div>
+                <div class="campo-form">
+                    <label>Objetivo</label>
+                    <select id="ob-objetivo">
+                        <option value="hipertrofia">Hipertrofia</option>
+                        <option value="emagrecimento">Emagrecimento</option>
+                        <option value="manutencao">Manutenção</option>
+                    </select>
+                </div>
+            </div>
+            <div class="campo-form">
+                <label>Restrições alimentares (separadas por vírgula)</label>
+                <input type="text" id="ob-restricoes" placeholder="Ex.: lactose, amendoim">
+            </div>
+            <button type="submit" class="btn-enviar" style="width: 100%; margin-top: 6px;">Salvar Perfil</button>
+        </form>
+    </div>
+</div>
+{% endif %}
 
-        // Lógica de Cadastro (Onboarding)
-        document.getElementById('form-perfil')?.addEventListener('submit', async (e) => {
-            e.preventDefault();
-            const dados = {
-                nome: document.getElementById('nome').value,
-                idade: document.getElementById('idade').value,
-                peso: document.getElementById('peso').value,
-                altura: document.getElementById('altura').value,
-                objetivo: document.getElementById('objetivo').value,
-                restricoes: document.getElementById('restricoes').value
-            };
+<div class="container-principal">
+    <!-- Painel Lateral de Metas e Saldo -->
+    <aside class="sidebar-painel">
+        <div class="card-painel">
+            <div class="card-titulo">Perfil do Atleta</div>
+            <div class="perfil-header">
+                <div class="avatar-circle">{{ (perfil.nome[0] | upper) if perfil and perfil.nome else 'A' }}</div>
+                <div class="perfil-info">
+                    <h2>{{ perfil.nome if perfil else 'Atleta' }}</h2>
+                    <span>Objetivo: {{ perfil.objetivo if perfil else 'Hipertrofia' }}</span>
+                </div>
+            </div>
+            <div class="perfil-metricas">
+                <div class="metrica-box">
+                    <strong>{{ perfil.idade if perfil else '—' }}</strong>
+                    <small>Anos</small>
+                </div>
+                <div class="metrica-box">
+                    <strong>{{ perfil.peso if perfil else '—' }} kg</strong>
+                    <small>Peso</small>
+                </div>
+                <div class="metrica-box">
+                    <strong>{{ perfil.altura if perfil else '—' }} cm</strong>
+                    <small>Altura</small>
+                </div>
+            </div>
+        </div>
 
-            await fetch('/api/onboarding', {
-                method: 'POST',
-                headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify(dados)
-            });
+        <div class="card-painel">
+            <div class="card-titulo">
+                <span>Saldo Diário</span>
+                <span style="font-weight: 600; color: #0f172a;">Hoje</span>
+            </div>
 
-            window.location.reload(); // Recarrega a página para entrar no chat
+            <div class="macro-item">
+                <div class="macro-topo">
+                    <span class="macro-nome">Calorias</span>
+                    <span class="macro-valores" id="txt-kcal">0 / {{ perfil.metas_diarias.calorias | round | int if perfil else 2555 }} kcal</span>
+                </div>
+                <div class="barra-fundo"><div class="barra-preenchimento cor-kcal" id="bar-kcal" style="width: 0%;"></div></div>
+            </div>
+
+            <div class="macro-item">
+                <div class="macro-topo">
+                    <span class="macro-nome">Proteínas</span>
+                    <span class="macro-valores" id="txt-prot">0 / {{ perfil.metas_diarias.proteinas_g | round | int if perfil else 146 }} g</span>
+                </div>
+                <div class="barra-fundo"><div class="barra-preenchimento cor-prot" id="bar-prot" style="width: 0%;"></div></div>
+            </div>
+
+            <div class="macro-item">
+                <div class="macro-topo">
+                    <span class="macro-nome">Carboidratos</span>
+                    <span class="macro-valores" id="txt-carb">0 / {{ perfil.metas_diarias.carboidratos_g | round | int if perfil else 328 }} g</span>
+                </div>
+                <div class="barra-fundo"><div class="barra-preenchimento cor-carb" id="bar-carb" style="width: 0%;"></div></div>
+            </div>
+
+            <div class="macro-item">
+                <div class="macro-topo">
+                    <span class="macro-nome">Gorduras</span>
+                    <span class="macro-valores" id="txt-gord">0 / {{ perfil.metas_diarias.gorduras_g | round | int if perfil else 73 }} g</span>
+                </div>
+                <div class="barra-fundo"><div class="barra-preenchimento cor-gord" id="bar-gord" style="width: 0%;"></div></div>
+            </div>
+        </div>
+    </aside>
+
+    <!-- Área Principal de Conversação -->
+    <main class="chat-area">
+        <div class="mensagens-lista" id="mensagens-lista">
+            <div class="mensagem assistente">
+                Olá, {{ perfil.nome if perfil else 'Atleta' }}! Relate seu dia. O que você comeu fora do plano e como foi o treino hoje?
+            </div>
+        </div>
+
+        <div class="digitando" id="indicador-digitando">NutrIA está processando os dados nutricionais...</div>
+
+        <div class="atalhos-bar">
+            <button class="chip-atalho" onclick="usarAtalho('Como tá minha alimentação até agora? Quanto já consumi de calorias e proteínas e quanto ainda falta pra bater minhas metas?')">Consultar saldo e metas</button>
+            <button class="chip-atalho" onclick="usarAtalho('Beleza! Considerando o que ainda falta, o que você sugere que eu coma no jantar?')">Sugerir jantar</button>
+            <button class="chip-atalho" onclick="usarAtalho('Na verdade, hoje tô sem tempo pra cozinhar. Adapta essa sugestão pra uma opção mais rápida e prática de preparar.')">Adaptar para opção rápida</button>
+        </div>
+
+        <div class="input-area">
+            <textarea
+                id="campo-mensagem"
+                placeholder="Descreva suas refeições, peça sugestões ou solicite substituições..."
+                onkeydown="verificarEnter(event)"
+            ></textarea>
+            <button class="btn-enviar" id="btn-enviar" onclick="enviarMensagem()">Enviar</button>
+        </div>
+    </main>
+</div>
+
+<script>
+    const METAS_DIARIAS = {
+        calorias: {{ perfil.metas_diarias.calorias if perfil else 2555 }},
+        proteinas_g: {{ perfil.metas_diarias.proteinas_g if perfil else 146 }},
+        carboidratos_g: {{ perfil.metas_diarias.carboidratos_g if perfil else 328 }},
+        gorduras_g: {{ perfil.metas_diarias.gorduras_g if perfil else 73 }}
+    };
+
+    function atualizarPainelSaldo(saldoRestante) {
+        if (!saldoRestante) return;
+
+        const consumido = {
+            kcal: Math.max(0, METAS_DIARIAS.calorias - (saldoRestante.calorias ?? METAS_DIARIAS.calorias)),
+            prot: Math.max(0, METAS_DIARIAS.proteinas_g - (saldoRestante.proteinas_g ?? METAS_DIARIAS.proteinas_g)),
+            carb: Math.max(0, METAS_DIARIAS.carboidratos_g - (saldoRestante.carboidratos_g ?? METAS_DIARIAS.carboidratos_g)),
+            gord: Math.max(0, METAS_DIARIAS.gorduras_g - (saldoRestante.gorduras_g ?? METAS_DIARIAS.gorduras_g))
+        };
+
+        const pct = (val, meta) => Math.min(100, Math.round((val / (meta || 1)) * 100));
+
+        document.getElementById("txt-kcal").textContent = `${Math.round(consumido.kcal)} / ${Math.round(METAS_DIARIAS.calorias)} kcal`;
+        document.getElementById("bar-kcal").style.width = `${pct(consumido.kcal, METAS_DIARIAS.calorias)}%`;
+
+        document.getElementById("txt-prot").textContent = `${consumido.prot.toFixed(1)} / ${Math.round(METAS_DIARIAS.proteinas_g)} g`;
+        document.getElementById("bar-prot").style.width = `${pct(consumido.prot, METAS_DIARIAS.proteinas_g)}%`;
+
+        document.getElementById("txt-carb").textContent = `${consumido.carb.toFixed(1)} / ${Math.round(METAS_DIARIAS.carboidratos_g)} g`;
+        document.getElementById("bar-carb").style.width = `${pct(consumido.carb, METAS_DIARIAS.carboidratos_g)}%`;
+
+        document.getElementById("txt-gord").textContent = `${consumido.gord.toFixed(1)} / ${Math.round(METAS_DIARIAS.gorduras_g)} g`;
+        document.getElementById("bar-gord").style.width = `${pct(consumido.gord, METAS_DIARIAS.gorduras_g)}%`;
+    }
+
+    function formatarTabelasRenderizadas(container) {
+        const tabelas = container.querySelectorAll("table");
+        tabelas.forEach((tabela) => {
+            const wrapper = document.createElement("div");
+            wrapper.className = "tabela-wrapper";
+            tabela.parentNode.insertBefore(wrapper, tabela);
+            wrapper.appendChild(tabela);
+
+            const ultimaLinha = tabela.querySelector("tbody tr:last-child");
+            if (ultimaLinha && /total/i.test(ultimaLinha.textContent)) {
+                tabela.classList.add("tabela-ficha-tecnica");
+            }
         });
+    }
 
-        // Função para adicionar balões de mensagem no chat
-        // Função para adicionar balões de mensagem no chat
-        function adicionarMensagem(texto, remetente) {
-            const div = document.createElement('div');
+    function adicionarMensagem(texto, remetente) {
+        const lista = document.getElementById("mensagens-lista");
+        const div = document.createElement("div");
+        div.className = `mensagem ${remetente}`;
 
-            div.className = remetente === 'usuario'
-                ? 'flex items-start justify-end'
-                : 'flex items-start';
-
-            const balao = document.createElement('div');
-
-            balao.className = remetente === 'usuario'
-                ? 'bg-blue-600 text-white p-3 rounded-tl-xl rounded-bl-xl rounded-br-xl max-w-[80%] shadow-sm'
-                : 'bg-blue-100 text-blue-900 p-3 rounded-tr-xl rounded-bl-xl rounded-br-xl max-w-[80%] shadow-sm';
-
-            if (remetente === 'usuario') {
-                // Mensagens do usuário são exibidas como texto puro
-                balao.textContent = texto;
-            } else {
-                // Respostas do NutrIA são convertidas de Markdown para HTML
-            const html = marked.parse(texto);
-
-            // Cria um elemento temporário para organizar as tabelas
-            const temporario = document.createElement('div');
-            temporario.innerHTML = DOMPurify.sanitize(html);
-
-            // Coloca cada tabela dentro de um contêiner com rolagem
-            temporario.querySelectorAll('table').forEach(tabela => {
-                const container = document.createElement('div');
-                container.className = 'tabela-container';
-
-                tabela.parentNode.insertBefore(container, tabela);
-                container.appendChild(tabela);
-            });
-
-            balao.classList.add('mensagem-bot');
-            balao.appendChild(temporario);
-            }
-
-    div.appendChild(balao);
-    chatBox.appendChild(div);
-
-    chatBox.scrollTop = chatBox.scrollHeight;
-}
-
-        // Lógica de envio de mensagem para o Bot
-        async function enviarMensagem() {
-            const msg = inputMsg.value.trim();
-            if (!msg) return;
-
-            adicionarMensagem(msg, 'usuario');
-            inputMsg.value = '';
-            
-            // Indicador de "Digitando"
-            const idCarregando = "loading-" + Date.now();
-            const divLoad = document.createElement('div');
-            divLoad.id = idCarregando;
-            divLoad.className = 'flex items-start';
-            divLoad.innerHTML = `<div class="bg-gray-200 text-gray-500 p-3 rounded-tr-xl rounded-bl-xl rounded-br-xl text-sm italic">NutrIA está calculando...</div>`;
-            chatBox.appendChild(divLoad);
-            chatBox.scrollTop = chatBox.scrollHeight;
-
-            try {
-                const response = await fetch('/api/chat', {
-                    method: 'POST',
-                    headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({ mensagem: msg })
-                });
-                
-                const data = await response.json();
-                document.getElementById(idCarregando).remove();
-
-                if (data.erro) {
-                    adicionarMensagem(`<b>Erro:</b> ${data.erro}`, 'bot');
-                } else {
-                    adicionarMensagem(data.resposta, 'bot');
-                }
-            } catch (err) {
-                document.getElementById(idCarregando).remove();
-                adicionarMensagem("Ocorreu um erro ao conectar com o servidor.", 'bot');
-            }
+        if (remetente === "assistente") {
+            div.innerHTML = marked.parse(texto, { breaks: false, gfm: true });
+            formatarTabelasRenderizadas(div);
+        } else {
+            div.textContent = texto;
         }
 
-        btnEnviar?.addEventListener('click', enviarMensagem);
-        inputMsg?.addEventListener('keypress', (e) => { if (e.key === 'Enter') enviarMensagem(); });
-    </script>
+        lista.appendChild(div);
+        lista.scrollTop = lista.scrollHeight;
+    }
+
+    function usarAtalho(texto) {
+        const campo = document.getElementById("campo-mensagem");
+        campo.value = texto;
+        campo.focus();
+    }
+
+    function verificarEnter(event) {
+        if (event.key === "Enter" && !event.shiftKey) {
+            event.preventDefault();
+            enviarMensagem();
+        }
+    }
+
+    async function enviarMensagem() {
+        const campo = document.getElementById("campo-mensagem");
+        const btn = document.getElementById("btn-enviar");
+        const indicador = document.getElementById("indicador-digitando");
+        const texto = campo.value.trim();
+
+        if (!texto) return;
+
+        adicionarMensagem(texto, "usuario");
+        campo.value = "";
+        campo.disabled = true;
+        btn.disabled = true;
+        indicador.style.display = "block";
+
+        try {
+            const resposta = await fetch("/api/chat", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ mensagem: texto })
+            });
+
+            const dados = await resposta.json();
+
+            if (dados.erro) {
+                adicionarMensagem(`⚠️ ${dados.erro}`, "assistente");
+            } else {
+                adicionarMensagem(dados.resposta, "assistente");
+                if (dados.saldo) {
+                    atualizarPainelSaldo(dados.saldo);
+                }
+            }
+        } catch (erro) {
+            adicionarMensagem("⚠️ Erro de conexão com o servidor.", "assistente");
+        } finally {
+            campo.disabled = false;
+            btn.disabled = false;
+            indicador.style.display = "none";
+            campo.focus();
+        }
+    }
+
+    async function resetarDia() {
+        try {
+            const resposta = await fetch("/api/resetar-dia", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" }
+            });
+
+            const dados = await resposta.json();
+            if (dados.mensagem) {
+                adicionarMensagem(`✅ ${dados.mensagem}`, "assistente");
+                atualizarPainelSaldo(METAS_DIARIAS);
+            } else if (dados.erro) {
+                adicionarMensagem(`⚠️ ${dados.erro}`, "assistente");
+            }
+        } catch (erro) {
+            adicionarMensagem("⚠️ Não foi possível zerar o consumo hoje.", "assistente");
+        }
+    }
+
+    async function salvarOnboarding(event) {
+        event.preventDefault();
+        const payload = {
+            nome: document.getElementById("ob-nome").value,
+            idade: document.getElementById("ob-idade").value,
+            peso: document.getElementById("ob-peso").value,
+            altura: document.getElementById("ob-altura").value,
+            objetivo: document.getElementById("ob-objetivo").value,
+            restricoes: document.getElementById("ob-restricoes").value
+        };
+
+        const resposta = await fetch("/api/onboarding", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+        });
+
+        if (resposta.ok) {
+            window.location.reload();
+        }
+    }
+</script>
+
 </body>
 </html>
