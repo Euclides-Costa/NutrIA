@@ -1,6 +1,7 @@
 #  NutrIA — Assistente Inteligente de Nutrição Esportiva
 
 > ** Relatório Completo do Projeto:** [Acessar Relatório Final no Google Docs](https://docs.google.com/document/d/1w-WtlRZgjcohKmtpklZCop4WQvNcX_aMITdAmPju3JQ/edit?usp=sharing)
+
 > ** Vídeo Completo do Projeto:** [Apresentação do projeto]([https://docs.google.com/document/d/1w-WtlRZgjcohKmtpklZCop4WQvNcX_aMITdAmPju3JQ/edit?usp=sharing](https://drive.google.com/file/d/1HzkK4_QuOoczWF75eXjDf5uDxvjliP4H/view?usp=drive_link))
 
 **Disciplina:** Sistemas Multiagentes (2026.2) — IFPB Campus Campina Grande  
